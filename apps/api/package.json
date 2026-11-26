@@ -25,6 +25,10 @@
     "seed:ef-battery": "ts-node --transpile-only -P tsconfig.json prisma/scripts/seed-ef-battery.ts",
     "import:knowledge-tests": "ts-node --transpile-only -P tsconfig.json prisma/scripts/import-knowledge-tests.ts",
     "seed:kt-e2e-local": "ts-node --transpile-only -P tsconfig.json prisma/scripts/seed-kt-e2e-local.ts",
+    "import:kc-map": "ts-node --transpile-only -P tsconfig.json prisma/scripts/import-kc-map.ts",
+    "import:battery-items": "ts-node --transpile-only -P tsconfig.json prisma/scripts/import-battery-items.ts",
+    "setup:battery-study": "ts-node --transpile-only -P tsconfig.json prisma/scripts/setup-battery-study.ts",
+    "make:battery-item-template": "ts-node --transpile-only -P tsconfig.json prisma/scripts/make-battery-item-template.ts",
     "seed:efa-e2e-local": "ts-node --transpile-only -P tsconfig.json prisma/scripts/seed-efa-e2e-local.ts",
     "seed:notes-e2e-local": "ts-node --transpile-only -P tsconfig.json prisma/scripts/seed-notes-e2e-local.ts",
     "seed:camera-e2e-local": "ts-node --transpile-only -P tsconfig.json prisma/scripts/seed-camera-e2e-local.ts"
@@ -47,6 +51,7 @@
     "@prisma/client": "6.19.2",
     "bcryptjs": "^3.0.3",
     "clamscan": "^2.4.0",
+    "exceljs": "4.4.0",
     "helmet": "^8.3.0",
     "ioredis": "^5.9.2",
     "mammoth": "^1.11.0",

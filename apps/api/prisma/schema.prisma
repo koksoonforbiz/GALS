@@ -3683,3 +3683,308 @@ model KnowledgeTestWrittenScore {
   @@index([attemptId])
   @@map("knowledge_test_written_scores")
 }
+
+// ── KC-tagged pre/post battery (docs/assessment/IMPLEMENTATION_PLAN.md) ─────
+// Draft v0, pending SME review and pilot. New tables only: the dropped KC
+// tables (knowledge_components, kc_evidence, user_mastery, …) are NOT
+// reused, because apps/worker still writes to some of those names.
+// student_id / course_id are plain uuid columns (no relation on User or
+// Course, so no existing model changes); foreign keys are enforced among
+// the battery tables: response → delivery → attempt → assessment → study,
+// delivery → item → item_kcs → kc.
+
+enum KcMapLevel {
+  TARGET
+  PREREQUISITE
+}
+
+enum KcMapPriority {
+  CORE
+  STANDARD
+  SUPPORTING
+}
+
+enum KcModelDependence {
+  NO
+  LOW
+  HIGH
+}
+
+enum KcEdgeStrength {
+  NECESSARY
+  HELPFUL
+}
+
+enum BatteryForm {
+  A
+  B
+  C
+  T1
+  T2
+}
+
+enum BatteryItemFormat {
+  SELECT
+  VERIFY
+  SEQUENCE
+  FIX
+  SCENARIO
+}
+
+enum BatterySoloLevel {
+  UNISTRUCTURAL
+  MULTISTRUCTURAL
+  RELATIONAL
+  EXTENDED_ABSTRACT
+}
+
+enum BatteryItemStatus {
+  DRAFT
+  SME_REVIEWED
+  PILOTED
+  RETIRED
+}
+
+enum BatteryRole {
+  PRE
+  POST_IMMEDIATE
+  R_DELAYED
+  T_NEAR
+  MODULE_CHECK
+  PRACTICE
+}
+
+enum BatteryAssignmentSource {
+  /// assigned by the battery
+  NEW
+  /// took the old knowledge-test pre-study test before the switch: no new PRE
+  LEGACY_PRE
+}
+
+/// One import of the KC map workbook. Plays the role of the dropped KnowledgeVersion.
+model KcMapVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  studyKey     String   @map("study_key")
+  version      String
+  sourceFile   String   @map("source_file")
+  sourceSha256 String   @map("source_sha256")
+  kcCount      Int      @map("kc_count")
+  edgeCount    Int      @map("edge_count")
+  /// validation report: counts, longest necessary chain, warnings
+  report       Json
+  importedAt   DateTime @default(now()) @map("imported_at") @db.Timestamptz
+
+  kcs     KcMapKc[]
+  edges   KcMapEdge[]
+  items   BatteryItem[]
+  studies BatteryStudy[]
+
+  @@unique([studyKey, version])
+  @@map("kc_map_versions")
+}
+
+/// One KC of one KC map version. kc_code is the stable id (P.K1, S1.K4, …).
+model KcMapKc {
+  id             String            @id @default(uuid()) @db.Uuid
+  versionId      String            @map("version_id") @db.Uuid
+  kcCode         String            @map("kc_code")
+  level          KcMapLevel
+  /// 0 for prerequisites, 1–8 for course sessions
+  session        Int
+  priority       KcMapPriority
+  statement      String
+  kcType         String            @map("kc_type")
+  targetSolo     BatterySoloLevel  @map("target_solo")
+  modelDependent KcModelDependence @map("model_dependent")
+  assessNote     String?           @map("assess_note")
+  stemTerms      String?           @map("stem_terms")
+  /// [{ text, source: slide|theory|drafted }]
+  misconceptions Json
+  /// course practice material items must not reuse
+  exclusions     String?
+  assessedIn     String?           @map("assessed_in")
+  smeDecision    String?           @map("sme_decision")
+  smeNotes       String?           @map("sme_notes")
+
+  version   KcMapVersion    @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  edgesTo   KcMapEdge[]     @relation("KcMapEdgeKc")
+  edgesFrom KcMapEdge[]     @relation("KcMapEdgePrerequisite")
+  items     BatteryItemKc[]
+
+  @@unique([versionId, kcCode])
+  @@map("kc_map_kcs")
+}
+
+/// Prerequisite edge: prerequisite_kc → kc.
+model KcMapEdge {
+  id               String         @id @default(uuid()) @db.Uuid
+  versionId        String         @map("version_id") @db.Uuid
+  kcId             String         @map("kc_id") @db.Uuid
+  prerequisiteKcId String         @map("prerequisite_kc_id") @db.Uuid
+  strength         KcEdgeStrength
+  sme1Rating       String?        @map("sme1_rating")
+  sme2Rating       String?        @map("sme2_rating")
+  notes            String?
+
+  version      KcMapVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  kc           KcMapKc      @relation("KcMapEdgeKc", fields: [kcId], references: [id], onDelete: Restrict)
+  prerequisite KcMapKc      @relation("KcMapEdgePrerequisite", fields: [prerequisiteKcId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, kcId, prerequisiteKcId])
+  @@map("kc_map_edges")
+}
+
+/// One version of one battery item (with key and rubric: server only).
+model BatteryItem {
+  id                  String            @id @default(uuid()) @db.Uuid
+  itemId              String            @map("item_id")
+  version             Int
+  kcMapVersionId      String            @map("kc_map_version_id") @db.Uuid
+  form                BatteryForm
+  isomorphSet         Int               @map("isomorph_set")
+  kcRole              KcMapLevel        @map("kc_role")
+  soloLevel           BatterySoloLevel  @map("solo_level")
+  format              BatteryItemFormat
+  /// multi-KC item family (F01 … F16), T-near scenarios and the like
+  family              String?
+  stem                String
+  /// SELECT { choices }; VERIFY { verdicts, reasons }; SCENARIO { tier1, tier2 }; SEQUENCE { steps } (display order); FIX { maxChars }
+  options             Json
+  /// SELECT { option } | VERIFY { verdict, reason } | SCENARIO { tier1, tier2 } | SEQUENCE { order } | FIX null
+  answerKey           Json?             @map("answer_key")
+  /// per option: { misconception, source }
+  distractorRationale Json?             @map("distractor_rationale")
+  scenarioDomain      String?           @map("scenario_domain")
+  tNear               Boolean           @default(false) @map("t_near")
+  modelDependent      KcModelDependence @default(NO) @map("model_dependent")
+  /// expected proportion correct, 0–1
+  estDifficulty       Float?            @map("est_difficulty")
+  estSeconds          Int?              @map("est_seconds")
+  /// FIX only: anchored 0–3 rubric
+  rubric              Json?
+  status              BatteryItemStatus @default(DRAFT)
+  contentSha256       String            @map("content_sha256")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  kcMapVersion KcMapVersion    @relation(fields: [kcMapVersionId], references: [id], onDelete: Restrict)
+  kcs          BatteryItemKc[]
+
+  @@unique([itemId, version])
+  @@index([kcMapVersionId, form, isomorphSet])
+  @@map("battery_items")
+}
+
+/// Long-format Q-matrix: item × KC (1–3 KCs per item, checked on import).
+model BatteryItemKc {
+  itemId String @map("item_id") @db.Uuid
+  kcId   String @map("kc_id") @db.Uuid
+
+  item BatteryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kc   KcMapKc     @relation(fields: [kcId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, kcId])
+  @@index([kcId])
+  @@map("battery_item_kcs")
+}
+
+/// One study version: which KC map, the battery configuration (D1–D7) and the allocation seed.
+model BatteryStudy {
+  id                String   @id @default(uuid()) @db.Uuid
+  studyKey          String   @map("study_key")
+  studyVersion      String   @map("study_version")
+  courseId          String   @map("course_id") @db.Uuid
+  kcMapVersionId    String   @map("kc_map_version_id") @db.Uuid
+  /// BatteryConfig (packages/shared/src/battery.ts)
+  config            Json
+  configSha256      String   @map("config_sha256")
+  allocationVersion String   @map("allocation_version")
+  /// seed for blocks, halves and item order
+  seed              String
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  kcMapVersion KcMapVersion             @relation(fields: [kcMapVersionId], references: [id], onDelete: Restrict)
+  assessments  BatteryAssessment[]
+  assignments  BatteryAssignment[]
+  blocks       BatteryAllocationBlock[]
+
+  @@unique([studyKey, studyVersion])
+  @@index([courseId])
+  @@map("battery_studies")
+}
+
+/// One occasion of a study (WP8 §5.3 metadata).
+model BatteryAssessment {
+  id             String      @id @default(uuid()) @db.Uuid
+  studyId        String      @map("study_id") @db.Uuid
+  role           BatteryRole
+  /// FIRST_AB (the learner's first of A/B), OTHER_AB, C, T1, T2
+  formRule       String      @map("form_rule")
+  /// outcomes use the first attempt only
+  attemptPolicy  String      @default("FIRST_ONLY") @map("attempt_policy")
+  scoringVersion String      @map("scoring_version")
+  aiLock         Boolean     @default(true) @map("ai_lock")
+  /// nominal maximum for the full form; per-learner maxima are stored on the attempt
+  maxScore       Float?      @map("max_score")
+  /// relative window, e.g. { after: "POST_IMMEDIATE", fromDays: 7, toDays: 14 }
+  window         Json?
+  dueFrom        DateTime?   @map("due_from") @db.Timestamptz
+  dueTo          DateTime?   @map("due_to") @db.Timestamptz
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  study BatteryStudy @relation(fields: [studyId], references: [id], onDelete: Restrict)
+
+  @@unique([studyId, role])
+  @@map("battery_assessments")
+}
+
+/// One block of the permuted-block allocation within a stratum. Generated from the study seed.
+model BatteryAllocationBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  studyId   String   @map("study_id") @db.Uuid
+  stratum   String
+  blockNo   Int      @map("block_no")
+  size      Int
+  /// [{ formOrder, preHalf, prePrereqs }] in claim order
+  sequence  Json
+  claimed   Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  study       BatteryStudy        @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  assignments BatteryAssignment[]
+
+  @@unique([studyId, stratum, blockNo])
+  @@map("battery_allocation_blocks")
+}
+
+/// Written once per learner and study, never updated (a trigger refuses UPDATE and DELETE).
+model BatteryAssignment {
+  id                String                  @id @default(uuid()) @db.Uuid
+  studyId           String                  @map("study_id") @db.Uuid
+  studentId         String                  @map("student_id") @db.Uuid
+  studyVersion      String                  @map("study_version")
+  /// AB = form A first (PRE), then B (POST_IMMEDIATE); BA the reverse
+  formOrder         String                  @map("form_order")
+  /// target KCs pre-tested (empty for LEGACY_PRE)
+  preHalf           String[]                @map("pre_half")
+  /// prerequisite KCs pre-tested (all 7 in PREFERRED; 3 or 4 in WP8_ORIGINAL)
+  prePrereqs        String[]                @map("pre_prereqs")
+  ageYears          Int                     @map("age_years")
+  /// EF_A1 (EF questionnaire) or BATTERY (asked at the battery start)
+  ageSource         String                  @map("age_source")
+  ageBand           String                  @map("age_band")
+  stratum           String
+  blockId           String                  @map("block_id") @db.Uuid
+  blockPosition     Int                     @map("block_position")
+  seed              String
+  allocationVersion String                  @map("allocation_version")
+  source            BatteryAssignmentSource @default(NEW)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz
+
+  study BatteryStudy           @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  block BatteryAllocationBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+
+  @@unique([studyId, studentId])
+  @@unique([blockId, blockPosition])
+  @@index([studentId])
+  @@map("battery_assignments")
+}

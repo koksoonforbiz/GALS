@@ -19,3 +19,4 @@ export * from './efa-admin';
 export * from './knowledge-tests';
 export * from './study-notes';
 export * from './action-catalogue';
+export * from './battery';
