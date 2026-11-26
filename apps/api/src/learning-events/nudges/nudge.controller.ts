@@ -18,6 +18,7 @@ import { JwtAuthGuard, RolesGuard, Roles } from '../../auth';
 import { ZodValidationPipe } from '../../common';
 import { PrismaService } from '../../prisma';
 import { NudgeService } from './nudge.service';
+import { BatteryLockGuard } from '../../battery/lock';
 
 interface RequestUser {
   id: string;
@@ -48,7 +49,8 @@ const PolicySchema = z.object({
 // Two-door: evaluate/respond are @Roles('student') → PUBLIC (exact allowlist
 // entries); policies and the nudge log are teacher/admin → PRIVATE.
 @Controller('nudges')
-@UseGuards(JwtAuthGuard, RolesGuard)
+// Assessment lock: students with an open battery occasion are refused (403 BATTERY_LOCKED).
+@UseGuards(JwtAuthGuard, RolesGuard, BatteryLockGuard)
 export class NudgeController {
   constructor(
     private readonly nudges: NudgeService,

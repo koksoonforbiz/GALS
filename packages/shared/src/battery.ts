@@ -276,3 +276,91 @@ export const BATTERY_SLUG: Record<BatteryRole, string> = {
   MODULE_CHECK: 'module-check',
   PRACTICE: 'practice',
 };
+
+// ── player requests (student door) ──────────────────────────────────────
+
+export const BATTERY_OCCASIONS = ['PRE', 'POST_IMMEDIATE', 'R_DELAYED', 'T_NEAR'] as const;
+
+export const batteryStartSchema = z.object({
+  role: z.enum(BATTERY_OCCASIONS),
+  /** only when the status says needsAge */
+  age: z.number().int().min(16).max(99).optional(),
+});
+export type BatteryStartRequest = z.infer<typeof batteryStartSchema>;
+
+/** One answer: the fields that fit the item's format (checked against the item on the server). */
+export const batteryAnswerSchema = z
+  .object({
+    option: z.string().max(8),
+    verdict: z.enum(['CORRECT', 'NOT_CORRECT']),
+    reason: z.string().max(8),
+    tier1: z.string().max(8),
+    tier2: z.string().max(8),
+    order: z.array(z.string().max(8)).max(8),
+    text: z.string().max(5000),
+  })
+  .partial()
+  .strict();
+export type BatteryAnswer = z.infer<typeof batteryAnswerSchema>;
+
+const iso = z.string().datetime({ offset: true });
+
+export const batteryResponseEntrySchema = z.object({
+  deliveryId: z.string().uuid(),
+  /** null clears the answer */
+  response: batteryAnswerSchema.nullable().optional(),
+  ihlty: z.boolean().optional(),
+  confidence: z.number().int().min(1).max(4).nullable().optional(),
+  firstShownAt: iso.optional(),
+  firstInteractionAt: iso.optional(),
+  answeredAt: iso.optional(),
+  /** cumulative active time on this item (hidden-tab time excluded) */
+  activeMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(6 * 3600 * 1000)
+    .optional(),
+});
+export type BatteryResponseEntry = z.infer<typeof batteryResponseEntrySchema>;
+
+export const batterySaveSchema = z.object({
+  responses: z.array(batteryResponseEntrySchema).max(40),
+});
+export type BatterySaveRequest = z.infer<typeof batterySaveSchema>;
+
+export const BATTERY_DECLARATIONS = ['NO', 'NOTES', 'AI', 'BOTH'] as const;
+export const batteryDeclarationSchema = z.object({ declaration: z.enum(BATTERY_DECLARATIONS) });
+export type BatteryDeclarationRequest = z.infer<typeof batteryDeclarationSchema>;
+
+export const batterySubmitSchema = z.object({
+  /** the final, unsaved answers */
+  responses: z.array(batteryResponseEntrySchema).max(40).optional(),
+  /** active time on the whole occasion */
+  activeMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(12 * 3600 * 1000)
+    .optional(),
+});
+export type BatterySubmitRequest = z.infer<typeof batterySubmitSchema>;
+
+/** What was saved for one delivered item (for resuming). */
+export interface BatterySavedResponse {
+  deliveryId: string;
+  response: BatteryAnswer | null;
+  ihlty: boolean;
+  confidence: number | null;
+  activeMs: number;
+  firstShownAt: string | null;
+}
+
+/** The global lock: an occasion is open, so AI help, prompts and course content are off. */
+export interface BatteryLockState {
+  locked: boolean;
+  attemptId?: string;
+  courseId?: string;
+  role?: BatteryRole;
+  slug?: string;
+}

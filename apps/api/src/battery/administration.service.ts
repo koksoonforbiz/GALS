@@ -19,6 +19,7 @@ import {
   type BatteryOccasionStatus,
   type BatteryRole,
   type BatteryStudentItem,
+  type BatterySavedResponse,
 } from '@ats/shared';
 import { PrismaService } from '../prisma';
 import { CourseGateService } from '../course-gates/course-gate.service';
@@ -26,6 +27,8 @@ import { BatteryAssignmentError, BatteryAssignmentService } from './assignment.s
 import { buildItemList, SamplerError, type BankItem } from './sampler';
 import { occasionStatus, studyRoles, BATTERY_REASON } from './schedule';
 import { PLACEHOLDER_PREFIX } from './items';
+import { ActivityLogService } from '../activity-log/activity-log.service';
+import { ActivityAction } from '../activity-log/activity-action.enum';
 
 export interface BatteryStatus {
   enabled: boolean;
@@ -42,6 +45,9 @@ export interface StartedAttempt {
   instructions: string;
   practiceItem: boolean;
   items: BatteryStudentItem[];
+  /** saved answers, for resuming */
+  saved: BatterySavedResponse[];
+  declaration: string | null;
 }
 
 type DeliveryWithItem = Prisma.BatteryDeliveryGetPayload<{ include: { item: true } }>;
@@ -86,6 +92,7 @@ export class BatteryAdministrationService {
     private readonly prisma: PrismaService,
     private readonly gates: CourseGateService,
     private readonly assignments: BatteryAssignmentService,
+    private readonly activityLog: ActivityLogService,
   ) {}
 
   /** The study a course runs: the one its BATTERY gates point to. */
@@ -166,6 +173,38 @@ export class BatteryAdministrationService {
     };
   }
 
+  private async logBlocked(
+    studentId: string,
+    courseId: string,
+    role: BatteryRole,
+    s: BatteryOccasionStatus | undefined,
+    sessionId?: string,
+  ) {
+    const sid =
+      sessionId ??
+      (
+        await this.prisma.studentSession.findFirst({
+          where: { userId: studentId, endedAt: null },
+          orderBy: { startedAt: 'desc' },
+          select: { id: true },
+        })
+      )?.id;
+    if (!sid) return;
+    await this.activityLog
+      .record({
+        sessionId: sid,
+        userId: studentId,
+        action: ActivityAction.BATTERY_GATE_BLOCKED,
+        courseId,
+        metadata: {
+          role,
+          reason:
+            s?.state === 'submitted' ? 'ALREADY_SUBMITTED' : (s?.reasonCode ?? 'NOT_CONFIGURED'),
+        },
+      })
+      .catch(() => undefined);
+  }
+
   private refuse(s: BatteryOccasionStatus | undefined) {
     return new ForbiddenException({
       statusCode: 403,
@@ -212,7 +251,10 @@ export class BatteryAdministrationService {
     const st = await this.status(studentId, courseId, opts.now);
     if (!st.enabled) throw this.refuse(undefined);
     const occ = st.occasions.find((o) => o.role === role);
-    if (!occ || (occ.state !== 'available' && occ.state !== 'in_progress')) throw this.refuse(occ);
+    if (!occ || (occ.state !== 'available' && occ.state !== 'in_progress')) {
+      await this.logBlocked(studentId, courseId, role, occ, opts.studentSessionId);
+      throw this.refuse(occ);
+    }
 
     const study = (await this.studyForCourse(courseId))!;
     const cfg: BatteryConfig = batteryConfigSchema.parse(study.config);
@@ -303,7 +345,9 @@ export class BatteryAdministrationService {
   private loadAttempt(assignmentId: string, assessmentId: string) {
     return this.prisma.batteryAttempt.findUnique({
       where: { assignmentId_assessmentId: { assignmentId, assessmentId } },
-      include: { deliveries: { include: { item: true }, orderBy: { position: 'asc' } } },
+      include: {
+        deliveries: { include: { item: true, response: true }, orderBy: { position: 'asc' } },
+      },
     });
   }
 
@@ -321,6 +365,17 @@ export class BatteryAdministrationService {
       instructions: cfg.instructions,
       practiceItem: cfg.practiceItem,
       items: a.deliveries.map(studentItem),
+      saved: a.deliveries
+        .filter((d) => d.response)
+        .map((d) => ({
+          deliveryId: d.id,
+          response: (d.response!.response ?? null) as BatterySavedResponse['response'],
+          ihlty: d.response!.ihlty,
+          confidence: d.response!.confidence,
+          activeMs: d.response!.activeMs,
+          firstShownAt: d.response!.firstShownAt?.toISOString() ?? null,
+        })),
+      declaration: a.declaration,
     };
   }
 }

@@ -322,3 +322,33 @@ Found, not changed: the migrations already drift from `schema.prisma` in tables 
 - **Shared code:** a `deliverStatuses` setting (default DRAFT, SME_REVIEWED, PILOTED), `BATTERY_MAX_SCORE`, the student item type and neutral labels.
 - **Reminders:** none (decision 10). The window dates are in the status for the course page.
 - **Tests:** 29 new (sampler, including no PRE/POST overlap over 1,000 allocated learners; schedule; administration against the database from switch-over to T-near). The API suite passes 883/883, and the route, bundle and catalogue checks pass.
+
+### Phase 3: learner player and assessment lock (done 2026-11-26, awaiting go-ahead for Phase 4)
+
+- **Student routes `/api/battery/*`** (`BatteryController`): lock, status, start or resume (including the saved answers and the declaration), autosave, declaration, submit. They are classified PUBLIC, allowlisted with `location ^~ /api/battery/`, and `/api/battery-admin/` returns 404 and is a forbidden string in the student bundle.
+- **Assessment lock:** while an attempt is open, the following answer 403 `BATTERY_LOCKED`, logged as `BATTERY_LOCK_BLOCKED`:
+  - every endpoint of `LearningInterventionsController` (chat, hints, practice), `PromptLabController` and `NudgeController`, through `BatteryLockGuard`;
+  - lessons, items, study notes and chat context, through `CourseGateService.assertModuleOpen` and `assertContentAccess`.
+
+  On the web, `useBatteryLock` (in `Layout`) sends every other student page back to the open occasion, and learner prompts and the sign-out reflection stay off. Learner prompts are also off on the knowledge-check and puzzle pages (decision 9). Staff are never locked.
+- **Player** (`/student/courses/:id/battery/pre|post|follow-up|scenarios`, recorded like the knowledge checks):
+  - The age prompt appears only when no EF A1 answer exists.
+  - The same instructions on every occasion, then an unsaved neutral practice question, then one item per screen in all five formats. SEQUENCE uses Up and Down buttons, so it works by keyboard.
+  - Every selected-response item offers "I haven't learned this yet" and a 1–4 confidence rating ("How sure are you?"). There is no timer and no feedback.
+  - After the last item comes the declaration ("Did you use notes or any AI tool?": No / Notes / AI tool / Both), which is required, then a review and a confirmed submit.
+  - On resume the learner returns to the first unanswered item.
+- **Per-item timing:** first shown, first interaction, answered and active time without hidden-tab time (from `activeTime.ts`). It autosaves on change, on leaving an item, every 10 s and when the tab hides. The server keeps the earliest first times and the largest cumulative active time.
+- **Submit:**
+  - It needs the declaration (`DECLARATION_REQUIRED`).
+  - It writes a response row for every delivered item, freezes the attempt (later saves get 409), completes the PRE or POST_IMMEDIATE gate and logs `BATTERY_SUBMITTED`.
+  - It computes the contamination flags from the learner's visibility and clipboard streams on the battery page between start and submit: `hiddenOver10s`, `awayOver10s` (another window), `pastesOver50`, `copies`, plus the longest of each. Only these counts are stored on the attempt.
+  - The page flushes the stream queues before submitting. Without that, the last seconds before submit would be missed. Phase 5 also recomputes the flags at export time from the streams, to catch anything sent late.
+- **Actions** (additive migration `20261127110000_battery_actions`), named `BATTERY_*` so they stay out of the quiz's `ASSESSMENT_*` bucket:
+  - Browser: `BATTERY_OPENED`, `BATTERY_ITEM_SHOWN`, `BATTERY_ITEM_ANSWERED` (option ids, IHLTY, confidence; a character count only for FIX text), `BATTERY_ITEM_EXITED`, `BATTERY_DECLARATION`.
+  - Server: `BATTERY_SUBMITTED`, `BATTERY_GATE_BLOCKED`, `BATTERY_LOCK_BLOCKED`.
+
+  They are in the API enum, both Prisma schemas, the web union and the catalogue (surface "H Battery pre/post checks").
+- **Scripts:** `pnpm run seed:battery-e2e-local` (localhost only; a fresh student on each run, since assignments cannot be reset).
+- **Tests:**
+  - New unit and integration tests: responses and flags (9), and the player and lock over HTTP (5).
+  - E2E `e2e/battery.e2e.spec.ts` covers the age prompt, practice question, all 19 items, the lock on all three AI routes and the redirect, a hidden tab and a long paste flagged, the declaration, submit, the lock lifting, and the stored attempt, responses and events.

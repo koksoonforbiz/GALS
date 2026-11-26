@@ -1,4 +1,4 @@
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { REQUEST_SIGN_OUT_EVENT } from '../lib/signOut';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Header } from './Header';
@@ -11,6 +11,7 @@ import { usePageViewTracker, useActivityLog } from '../lib/activity-log';
 import { LearnerPrompts } from './student/LearnerPrompts';
 import { AnnouncementBanner } from './student/AnnouncementBanner';
 import { currentCourseId, usePromptFlags } from '../lib/capture/learnerPrompts';
+import { isTestPage, useBatteryLock } from '../lib/battery/useBatteryLock';
 
 const SURVEY_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -19,6 +20,11 @@ export function Layout() {
   const navigate = useNavigate();
   const { track, flush } = useActivityLog();
   usePageViewTracker();
+  // Assessment lock: an open battery occasion keeps the learner on it, and
+  // no learner prompts appear on test pages (docs/assessment/IMPLEMENTATION_PLAN.md §4).
+  const battery = useBatteryLock(user?.role === 'student');
+  const { pathname } = useLocation();
+  const quietPage = battery.locked || isTestPage(pathname);
 
   const [showSurvey, setShowSurvey] = useState(false);
   const [pendingLogout, setPendingLogout] = useState(false);
@@ -65,14 +71,14 @@ export function Layout() {
   const [reflecting, setReflecting] = useState(false);
   const reflectShownAt = useRef(0);
   const handleLogoutRequest = useCallback(() => {
-    if (promptFlags.session_reflection && !reflecting) {
+    if (promptFlags.session_reflection && !reflecting && !quietPage) {
       reflectShownAt.current = Date.now();
       setReflecting(true);
       track('AFFORDANCE_SHOWN', { metadata: { affordance: 'session_reflection' } });
       return;
     }
     proceedLogout();
-  }, [promptFlags.session_reflection, reflecting, proceedLogout, track]);
+  }, [promptFlags.session_reflection, reflecting, quietPage, proceedLogout, track]);
   const finishReflection = (answer: { learned: string; unclear: string } | null) => {
     if (answer) {
       track('SESSION_REFLECTION_SUBMITTED', {
@@ -126,7 +132,7 @@ export function Layout() {
       </div>
       <Header onLogoutRequest={user?.role === 'student' ? handleLogoutRequest : undefined} />
       {user?.role === 'student' && <AnnouncementBanner />}
-      {user?.role === 'student' && <LearnerPrompts />}
+      {user?.role === 'student' && !quietPage && <LearnerPrompts />}
       {reflecting && <ReflectionModal onDone={finishReflection} />}
       {showSurvey && (!surveyHeld || pendingLogout) && (
         <EmotionSurveyModal onAnswer={handleAnswer} signingOut={pendingLogout} />

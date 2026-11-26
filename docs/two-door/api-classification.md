@@ -847,3 +847,18 @@ The six stream routes (cursor, clicks, scroll, keystrokes, visibility, clipboard
 ## Capture health (Prompt B, P6, 2026-11-26)
 
 `LearningEventsController`: `GET /api/learning-events/sessions/:sessionId/capture-health`, `GET /api/learning-events/courses/:courseId/capture-health`, `GET /api/learning-events/courses/:courseId/capture-health.csv`. Roles teacher, admin (class-level); **private** door, not allowlisted. Teacher: own course only.
+
+## KC-tagged battery (2026-11-26, `docs/assessment/IMPLEMENTATION_PLAN.md`)
+
+`BatteryController` (`battery/battery.controller.ts`). Student only, enrolment-checked, occasions enforced on the server (course gates for PRE and POST_IMMEDIATE, the day 7 to 14 window for R_DELAYED and T_NEAR); refusals are 403 with a reason code, logged as `BATTERY_GATE_BLOCKED`. Never returns keys, rationales, rubrics, KC codes, scores or feedback. Allowlist: `location ^~ /api/battery/`; `location ^~ /api/battery-admin/` returns 404 (staff routes, Phases 4 and 5).
+
+| Method | Path                                           | Roles   | Guards                  | Door       | Notes                                                                    |
+| ------ | ---------------------------------------------- | ------- | ----------------------- | ---------- | ------------------------------------------------------------------------ |
+| GET    | `/api/battery/lock`                            | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Whether an occasion is open (the app pauses help and course pages).      |
+| GET    | `/api/battery/courses/:courseId/status`        | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Each occasion: available, locked (with reason), window dates, submitted. |
+| POST   | `/api/battery/courses/:courseId/attempts`      | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Start or resume; stores the delivery first; items without keys.          |
+| PATCH  | `/api/battery/attempts/:attemptId/responses`   | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Autosave answers, "haven't learned", confidence, timing.                 |
+| POST   | `/api/battery/attempts/:attemptId/declaration` | student | JwtAuthGuard,RolesGuard | **PUBLIC** | "Did you use notes or any AI tool?"                                      |
+| POST   | `/api/battery/attempts/:attemptId/submit`      | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Final; returns only `{ submitted: true }`.                               |
+
+**Assessment lock.** While a student has an open attempt, `BatteryLockGuard` (on `LearningInterventionsController`, `PromptLabController`, `NudgeController`) and `CourseGateService` (module, item and content checks: lessons, items, study notes, chat context) answer 403 `BATTERY_LOCKED`, logged as `BATTERY_LOCK_BLOCKED`. Doors are unchanged.

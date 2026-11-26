@@ -131,6 +131,15 @@ export enum ActivityAction {
   KNOWLEDGE_TEST_ITEM_SKIPPED = 'KNOWLEDGE_TEST_ITEM_SKIPPED',
   KNOWLEDGE_TEST_SUBMITTED = 'KNOWLEDGE_TEST_SUBMITTED',
   KNOWLEDGE_TEST_GATE_BLOCKED = 'KNOWLEDGE_TEST_GATE_BLOCKED',
+  // KC-tagged pre/post battery (docs/assessment/IMPLEMENTATION_PLAN.md): measurement, not learning process
+  BATTERY_OPENED = 'BATTERY_OPENED',
+  BATTERY_ITEM_SHOWN = 'BATTERY_ITEM_SHOWN',
+  BATTERY_ITEM_ANSWERED = 'BATTERY_ITEM_ANSWERED',
+  BATTERY_ITEM_EXITED = 'BATTERY_ITEM_EXITED',
+  BATTERY_DECLARATION = 'BATTERY_DECLARATION',
+  BATTERY_SUBMITTED = 'BATTERY_SUBMITTED',
+  BATTERY_GATE_BLOCKED = 'BATTERY_GATE_BLOCKED',
+  BATTERY_LOCK_BLOCKED = 'BATTERY_LOCK_BLOCKED',
 
   // Study notes (course page Notes tab). NOTE_CREATED / NOTE_EDITED are
   // Process Mining Library v1 #14/#15 (rule M04); metadata carries ids,
@@ -206,6 +215,9 @@ export const SERVER_ONLY_ACTIONS: ReadonlySet<ActivityAction> = new Set([
 export const SERVER_WRITTEN_ACTIONS: ReadonlySet<ActivityAction> = new Set([
   ActivityAction.KNOWLEDGE_TEST_SUBMITTED,
   ActivityAction.KNOWLEDGE_TEST_GATE_BLOCKED,
+  ActivityAction.BATTERY_SUBMITTED,
+  ActivityAction.BATTERY_GATE_BLOCKED,
+  ActivityAction.BATTERY_LOCK_BLOCKED,
   // Graded results (Prompt B, P5): only the server knows them.
   ActivityAction.QUESTION_GRADED,
   ActivityAction.STEP_CHECK_PASS,

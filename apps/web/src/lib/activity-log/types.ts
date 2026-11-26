@@ -93,6 +93,11 @@ export type ActivityAction =
   | 'KNOWLEDGE_TEST_ITEM_VIEWED'
   | 'KNOWLEDGE_TEST_ITEM_ANSWERED'
   | 'KNOWLEDGE_TEST_ITEM_SKIPPED'
+  | 'BATTERY_OPENED'
+  | 'BATTERY_ITEM_SHOWN'
+  | 'BATTERY_ITEM_ANSWERED'
+  | 'BATTERY_ITEM_EXITED'
+  | 'BATTERY_DECLARATION'
   // Study notes (Notes tab): ids, lengths and anchors only, never note text
   | 'NOTE_CREATED'
   | 'NOTE_EDITED'

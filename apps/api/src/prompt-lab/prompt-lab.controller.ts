@@ -28,6 +28,7 @@ import {
 import { JwtAuthGuard, RolesGuard, Roles } from '../auth';
 import { ZodValidationPipe } from '../common';
 import { PromptLabService } from './prompt-lab.service';
+import { BatteryLockGuard } from '../battery/lock';
 
 interface RequestUser {
   id: string;
@@ -39,7 +40,8 @@ interface RequestUser {
 // 'admin') under /api/prompt-lab/courses/... → PRIVATE, explicitly denied in
 // the allowlist. See docs/two-door/api-classification.md.
 @Controller('prompt-lab')
-@UseGuards(JwtAuthGuard, RolesGuard)
+// Assessment lock: students with an open battery occasion are refused (403 BATTERY_LOCKED).
+@UseGuards(JwtAuthGuard, RolesGuard, BatteryLockGuard)
 export class PromptLabController {
   constructor(private readonly service: PromptLabService) {}
 

@@ -12,6 +12,7 @@ import { SecurityEventService } from '../auth/security-event.service';
 import { ActivityLogService } from '../activity-log/activity-log.service';
 import { ActivityAction } from '../activity-log/activity-action.enum';
 import { computeLockState, type LockState } from './lock-state';
+import { batteryLockState, batteryLockedError, logLockBlocked } from '../battery/lock';
 
 /**
  * Student-facing checklist steps are deliberately neutral: no gate kind or
@@ -106,8 +107,23 @@ export class CourseGateService {
     return e?.status === 'ACTIVE';
   }
 
+  /**
+   * Throws BATTERY_LOCKED while the learner has an open battery attempt
+   * (assessment lock: no course content, AI help or nudges until it is
+   * submitted; IMPLEMENTATION_PLAN.md §4). Staff never have attempts.
+   */
+  async assertNotInBattery(studentId: string, feature: string): Promise<void> {
+    const lock = await batteryLockState(this.prisma, studentId);
+    if (!lock.locked) return;
+    await logLockBlocked(this.prisma, this.activityLog, studentId, lock, feature).catch(
+      () => undefined,
+    );
+    throw batteryLockedError(lock);
+  }
+
   /** Throws MODULE_LOCKED if the module is behind an incomplete gate for this student. */
   async assertModuleOpen(studentId: string, courseId: string, moduleId: string): Promise<void> {
+    await this.assertNotInBattery(studentId, 'module');
     const { lockedModuleIds } = await this.lockState(studentId, courseId);
     if (lockedModuleIds.has(moduleId)) throw moduleLockedError();
   }
@@ -143,6 +159,7 @@ export class CourseGateService {
     if (!(await this.isActiveStudent(userId, courseId))) {
       throw new ForbiddenException('You are not enrolled in this course');
     }
+    await this.assertNotInBattery(userId, 'content');
     if (!moduleItemId) return;
     const item = await this.prisma.moduleItem.findUnique({
       where: { id: moduleItemId },

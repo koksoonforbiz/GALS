@@ -15,6 +15,7 @@ import { DialogueLearning } from '../pages/student/DialogueLearning';
 import { DialogueSessionHistory } from '../pages/student/DialogueSessionHistory';
 import { ChatHistoryPage } from '../pages/student/ChatHistoryPage';
 import { PuzzlesPage } from '../pages/student/puzzles/PuzzlesPage';
+import { BatteryPage } from '../pages/student/battery/BatteryPage';
 import { KnowledgeTestPage } from '../pages/student/knowledge/KnowledgeTestPage';
 
 // Student routes, moved verbatim from App.tsx. Wrappers (RoleRoute,
@@ -61,6 +62,10 @@ export const studentRoutes: RouteObject[] = [
     path: '/student/courses/:courseId/knowledge-check/:kind/:sessionNo',
     element: studentWebcam(<KnowledgeTestPage />),
   },
+  // KC-tagged pre/post battery (docs/assessment/IMPLEMENTATION_PLAN.md):
+  // recorded like the knowledge checks; the assessment lock keeps an open
+  // occasion on screen until it is submitted.
+  { path: '/student/courses/:courseId/battery/:slug', element: studentWebcam(<BatteryPage />) },
   { path: '/student/review-queue', element: student(<ReviewQueuePage />) },
   { path: '/student/courses/:courseId/dialogue', element: studentBiometric(<DialogueLearning />) },
   {

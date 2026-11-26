@@ -31,6 +31,7 @@ import type {
   ChatRequestDto,
 } from './dto';
 import type { InterventionType } from '@prisma/client';
+import { BatteryLockGuard } from '../battery/lock';
 
 interface RequestUser {
   id: string;
@@ -42,7 +43,8 @@ interface RequestUser {
 @Controller('learning-interventions')
 // RolesGuard (no @Roles here) enforces the password-change and mandatory-
 // 2FA gates on every route, like all other controllers.
-@UseGuards(JwtAuthGuard, RolesGuard)
+// Assessment lock: students with an open battery occasion are refused (403 BATTERY_LOCKED).
+@UseGuards(JwtAuthGuard, RolesGuard, BatteryLockGuard)
 export class LearningInterventionsController {
   constructor(private readonly service: LearningInterventionsService) {}
 

@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-133 platform actions (125 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+141 platform actions (133 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -328,6 +328,19 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `NOTE_DELETED` | ACT | client | instant |  |  |  |
 | `NOTE_EDITED` | ACT | client | instant |  |  |  |
 | `NOTES_VIEWED` | ACT | client | instant |  | `libraryVersion`: string, `noteCount`: number |  |
+
+## H Battery pre/post checks (/battery)
+
+| Action | Level | Side | Kind | Text fields | Required metadata | Optional metadata |
+| --- | --- | --- | --- | --- | --- | --- |
+| `BATTERY_DECLARATION` | REF | client | instant |  | `attemptId`: string, `declaration`: string |  |
+| `BATTERY_GATE_BLOCKED` | SYS | server | instant |  | `reason`: string, `role`: string |  |
+| `BATTERY_ITEM_ANSWERED` | REF | client | instant |  | `attemptId`: string, `changed`: boolean, `format`: string, `ihlty`: boolean, `position`: number | `chars`: number, `confidence`: number, `option`: string, `order`: array, `reason`: string, `tier1`: string, `tier2`: string, `verdict`: string |
+| `BATTERY_ITEM_EXITED` | REF | client | instant |  | `activeMs`: number, `attemptId`: string, `dwellMs`: number, `position`: number |  |
+| `BATTERY_ITEM_SHOWN` | REF | client | instant |  | `attemptId`: string, `format`: string, `position`: number |  |
+| `BATTERY_LOCK_BLOCKED` | SYS | server | instant |  | `attemptId`: string, `feature`: string |  |
+| `BATTERY_OPENED` | REF | client | interval |  | `attemptId`: string, `form`: string, `items`: number, `resumed`: boolean, `role`: string |  |
+| `BATTERY_SUBMITTED` | REF | server | interval |  | `attemptId`: string, `flags`: object, `form`: string, `ihlty`: number, `omitted`: number, `role`: string | `activeMs`: number, `declaration`: string |
 
 ## Library v2 terms not emitted under their own name
 
