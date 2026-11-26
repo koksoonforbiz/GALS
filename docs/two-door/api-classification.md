@@ -862,3 +862,14 @@ The six stream routes (cursor, clicks, scroll, keystrokes, visibility, clipboard
 | POST   | `/api/battery/attempts/:attemptId/submit`      | student | JwtAuthGuard,RolesGuard | **PUBLIC** | Final; returns only `{ submitted: true }`.                               |
 
 **Assessment lock.** While a student has an open attempt, `BatteryLockGuard` (on `LearningInterventionsController`, `PromptLabController`, `NudgeController`) and `CourseGateService` (module, item and content checks: lessons, items, study notes, chat context) answer 403 `BATTERY_LOCKED`, logged as `BATTERY_LOCK_BLOCKED`. Doors are unchanged.
+
+`BatteryAdminController` (`battery/battery-admin.controller.ts`, Phase 4). Staff only; **private** door (not allowlisted; `/api/battery-admin/` returns 404 on the student door). Course owner or admin; staff named as raters for the course (`efa_rater_assignments`) may rate only.
+
+| Method | Path                                                | Roles          | Guards                  | Door    | Notes                                                                  |
+| ------ | --------------------------------------------------- | -------------- | ----------------------- | ------- | ---------------------------------------------------------------------- |
+| GET    | `/api/battery-admin/courses/:courseId/rating/next`  | teacher, admin | JwtAuthGuard,RolesGuard | private | Next blinded FIX response for this rater (no learner, occasion, form). |
+| GET    | `/api/battery-admin/rating/:responseId`             | teacher, admin | JwtAuthGuard,RolesGuard | private | One blinded response, to correct a score.                              |
+| POST   | `/api/battery-admin/rating/:responseId`             | teacher, admin | JwtAuthGuard,RolesGuard | private | 0–3 score (a correction is a new row; history kept).                   |
+| GET    | `/api/battery-admin/courses/:courseId/adjudication` | teacher, admin | JwtAuthGuard,RolesGuard | private | Two raters more than 1 point apart.                                    |
+| POST   | `/api/battery-admin/adjudication/:responseId`       | teacher, admin | JwtAuthGuard,RolesGuard | private | Adjudicator's 0–3 score (not one of the two raters).                   |
+| GET    | `/api/battery-admin/courses/:courseId/agreement`    | teacher, admin | JwtAuthGuard,RolesGuard | private | Exact / within-1 agreement and quadratic κ, overall and per item.      |

@@ -13,11 +13,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type BatteryDeclaration } from '@prisma/client';
-import type {
-  BatteryLockState,
-  BatteryResponseEntry,
-  BatterySubmitRequest,
-  BatteryRole,
+import {
+  BATTERY_SCORING_VERSION,
+  scoreBatteryItem,
+  type BatteryAnswer,
+  type BatteryKey,
+  type BatteryLockState,
+  type BatteryResponseEntry,
+  type BatterySubmitRequest,
+  type BatteryRole,
 } from '@ats/shared';
 import { PrismaService } from '../prisma';
 import { CourseGateService } from '../course-gates/course-gate.service';
@@ -44,7 +48,9 @@ export class BatteryPlayerService {
       where: { id: attemptId },
       include: {
         assessment: { select: { role: true, study: { select: { courseId: true } } } },
-        deliveries: { include: { item: { select: { options: true } }, response: true } },
+        deliveries: {
+          include: { item: { select: { options: true, answerKey: true } }, response: true },
+        },
       },
     });
     if (!a || a.studentId !== studentId) throw new NotFoundException('Attempt not found');
@@ -169,15 +175,54 @@ export class BatteryPlayerService {
         });
       const rows = await tx.batteryResponse.findMany({
         where: { delivery: { attemptId } },
-        select: { response: true, ihlty: true },
+        select: {
+          id: true,
+          response: true,
+          ihlty: true,
+          delivery: { select: { format: true, item: { select: { answerKey: true } } } },
+        },
       });
+      // Rule scores now; FIX waits for two human raters (never an LLM).
+      let auto = 0;
+      let hasFix = false;
+      for (const r of rows) {
+        const s = scoreBatteryItem(
+          r.delivery.format,
+          r.delivery.item.answerKey as BatteryKey,
+          r.response as BatteryAnswer | null,
+          r.ihlty,
+        );
+        if (s.score === null) {
+          hasFix = true;
+          await tx.batteryResponse.update({
+            where: { id: r.id },
+            data: { scorer: s.rule, scoringVersion: BATTERY_SCORING_VERSION },
+          });
+          continue;
+        }
+        auto += s.score;
+        await tx.batteryResponse.update({
+          where: { id: r.id },
+          data: {
+            autoScore: s.score,
+            scorer: s.rule,
+            scoringVersion: BATTERY_SCORING_VERSION,
+            finalScore: s.score,
+            finalScorer: s.rule,
+            scoredAt: now,
+          },
+        });
+      }
       const done = await tx.batteryAttempt.updateMany({
         where: { id: attemptId, status: 'IN_PROGRESS' },
         data: {
-          status: 'SUBMITTED',
+          status: hasFix ? 'SUBMITTED' : 'SCORED',
           submittedAt: now,
           activeMs: body.activeMs ?? null,
           flags: flags as unknown as Prisma.InputJsonValue,
+          autoScore: auto,
+          scoringVersion: BATTERY_SCORING_VERSION,
+          ...(hasFix ? {} : { finalScore: auto, scoredAt: now }),
         },
       });
       if (!done.count)

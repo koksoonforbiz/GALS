@@ -364,3 +364,144 @@ export interface BatteryLockState {
   role?: BatteryRole;
   slug?: string;
 }
+
+// ── scoring (Phase 4) ───────────────────────────────────────────────────
+
+/** Bump when any rule below changes; stored on every scored response and attempt. */
+export const BATTERY_SCORING_VERSION = 'battery-score-0.1.0';
+
+export type BatteryKey =
+  | { option: string }
+  | { verdict: 'CORRECT' | 'NOT_CORRECT'; reason: string }
+  | { tier1: string; tier2: string }
+  | { order: string[] }
+  | null;
+
+export interface BatteryRuleScore {
+  /** null for FIX: scored by two human raters, never by a rule or an LLM */
+  score: number | null;
+  max: number;
+  /** which rule decided, e.g. "SELECT:key", "ihlty", "omitted", "SEQUENCE:adjacent-swap" */
+  rule: string;
+}
+
+/** One adjacent swap away from the key (2 positions differ, next to each other, exchanged). */
+export function isAdjacentSwap(order: readonly string[], key: readonly string[]): boolean {
+  if (order.length !== key.length) return false;
+  const diff = order.map((v, i) => (v === key[i] ? -1 : i)).filter((i) => i >= 0);
+  return (
+    diff.length === 2 &&
+    diff[1] === diff[0]! + 1 &&
+    order[diff[0]!] === key[diff[1]!] &&
+    order[diff[1]!] === key[diff[0]!]
+  );
+}
+
+/**
+ * Deterministic scores (design §2): SELECT 1 for the key; VERIFY and SCENARIO
+ * 1 only if both tiers are right; SEQUENCE 2 for the exact order, 1 for one
+ * adjacent swap, else 0. "I haven't learned this yet" and a blank both score
+ * 0 (kept apart by `rule`). FIX: null.
+ */
+export function scoreBatteryItem(
+  format: BatteryItemFormat,
+  key: BatteryKey,
+  response: BatteryAnswer | null,
+  ihlty: boolean,
+): BatteryRuleScore {
+  const max = BATTERY_MAX_SCORE[format];
+  if (format === 'FIX') return { score: null, max, rule: 'FIX:human' };
+  if (ihlty) return { score: 0, max, rule: 'ihlty' };
+  if (!response || !key) return { score: 0, max, rule: 'omitted' };
+  switch (format) {
+    case 'SELECT': {
+      const k = key as { option: string };
+      if (!response.option) return { score: 0, max, rule: 'omitted' };
+      return { score: response.option === k.option ? 1 : 0, max, rule: 'SELECT:key' };
+    }
+    case 'VERIFY': {
+      const k = key as { verdict: string; reason: string };
+      if (!response.verdict && !response.reason) return { score: 0, max, rule: 'omitted' };
+      const ok = response.verdict === k.verdict && response.reason === k.reason;
+      return { score: ok ? 1 : 0, max, rule: ok ? 'VERIFY:both' : 'VERIFY:not-both' };
+    }
+    case 'SCENARIO': {
+      const k = key as { tier1: string; tier2: string };
+      if (!response.tier1 && !response.tier2) return { score: 0, max, rule: 'omitted' };
+      const ok = response.tier1 === k.tier1 && response.tier2 === k.tier2;
+      return { score: ok ? 1 : 0, max, rule: ok ? 'SCENARIO:both' : 'SCENARIO:not-both' };
+    }
+    case 'SEQUENCE': {
+      const k = (key as { order: string[] }).order;
+      const o = response.order ?? [];
+      if (!o.length) return { score: 0, max, rule: 'omitted' };
+      if (o.length === k.length && o.every((v, i) => v === k[i]))
+        return { score: 2, max, rule: 'SEQUENCE:exact' };
+      if (isAdjacentSwap(o, k)) return { score: 1, max, rule: 'SEQUENCE:adjacent-swap' };
+      return { score: 0, max, rule: 'SEQUENCE:other' };
+    }
+  }
+}
+
+export interface BatteryFixRow {
+  raterId: string;
+  role: 'RATER' | 'ADJUDICATOR';
+  score: number;
+  createdAt: Date | string;
+}
+
+export type BatteryFixState =
+  | { state: 'NEEDS_RATERS'; raters: number[] }
+  | { state: 'NEEDS_ADJUDICATION'; raters: [number, number] }
+  | {
+      state: 'RESOLVED';
+      raters: [number, number];
+      final: number;
+      scorer: 'human:mean' | 'human:adjudicator';
+    };
+
+/** Raters whose scores count: the first two to score, each with their latest row. */
+export function fixRaters(rows: BatteryFixRow[]): Array<{ raterId: string; score: number }> {
+  const t = (r: BatteryFixRow) => new Date(r.createdAt).getTime();
+  const first = new Map<string, number>();
+  const latest = new Map<string, BatteryFixRow>();
+  for (const r of rows.filter((x) => x.role === 'RATER').sort((a, b) => t(a) - t(b))) {
+    if (!first.has(r.raterId)) first.set(r.raterId, t(r));
+    latest.set(r.raterId, r);
+  }
+  return [...first.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 2)
+    .map(([raterId]) => ({ raterId, score: latest.get(raterId)!.score }));
+}
+
+/**
+ * FIX resolution (decision 7, 2026-11-26): two raters; 0 or 1 point apart →
+ * the mean; more than 1 point apart → the adjudicator's latest score.
+ */
+export function resolveFix(rows: BatteryFixRow[]): BatteryFixState {
+  const raters = fixRaters(rows);
+  if (raters.length < 2) return { state: 'NEEDS_RATERS', raters: raters.map((r) => r.score) };
+  const pair: [number, number] = [raters[0]!.score, raters[1]!.score];
+  if (Math.abs(pair[0] - pair[1]) <= 1)
+    return {
+      state: 'RESOLVED',
+      raters: pair,
+      final: (pair[0] + pair[1]) / 2,
+      scorer: 'human:mean',
+    };
+  const adj = rows
+    .filter((r) => r.role === 'ADJUDICATOR')
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+  if (!adj) return { state: 'NEEDS_ADJUDICATION', raters: pair };
+  return { state: 'RESOLVED', raters: pair, final: adj.score, scorer: 'human:adjudicator' };
+}
+
+/** A rater's or adjudicator's 0–3 score for one FIX response (staff door). */
+export const batteryFixScoreSchema = z.object({
+  score: z.number().int().min(0).max(3),
+  /** when the blinded response was shown */
+  shownAt: z.string().datetime({ offset: true }).optional(),
+  note: z.string().max(1000).optional(),
+});
+export type BatteryFixScoreRequest = z.infer<typeof batteryFixScoreSchema>;

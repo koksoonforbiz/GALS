@@ -4039,6 +4039,9 @@ model BatteryAttempt {
   /// contamination flags: { hiddenOver10s, longestHiddenMs, pastesOver50, longestPaste }
   flags            Json?
   autoScore        Float?               @map("auto_score")
+  /// total of the final scores, once every FIX response is resolved (status SCORED)
+  finalScore       Float?               @map("final_score")
+  scoredAt         DateTime?            @map("scored_at") @db.Timestamptz
 
   assignment BatteryAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
   assessment BatteryAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
@@ -4097,8 +4100,43 @@ model BatteryResponse {
   scoringVersion     String?   @map("scoring_version")
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  /// final score: the rule score, or for FIX the resolved human score (mean of two raters, or the adjudicator)
+  finalScore         Float?    @map("final_score")
+  /// rule id, or human:mean / human:adjudicator
+  finalScorer        String?   @map("final_scorer")
+  scoredAt           DateTime? @map("scored_at") @db.Timestamptz
 
-  delivery BatteryDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  delivery  BatteryDelivery   @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  fixScores BatteryFixScore[]
 
   @@map("battery_responses")
+}
+
+enum BatteryRaterRole {
+  RATER
+  ADJUDICATOR
+}
+
+/// One rater's (or the adjudicator's) 0–3 score for one FIX response. Append-only
+/// (trigger): a correction is a new row, so the full history stays; the latest row
+/// per rater counts. Never written by an LLM.
+model BatteryFixScore {
+  id            String           @id @default(uuid()) @db.Uuid
+  responseId    String           @map("response_id") @db.Uuid
+  /// staff user (plain column, no relation on User)
+  raterId       String           @map("rater_id") @db.Uuid
+  role          BatteryRaterRole @default(RATER)
+  score         Int
+  /// the item content hash the anchored rubric came from
+  rubricVersion String           @map("rubric_version")
+  /// when the blinded response was shown to the rater
+  shownAt       DateTime         @map("shown_at") @db.Timestamptz
+  note          String?
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  response BatteryResponse @relation(fields: [responseId], references: [id], onDelete: Restrict)
+
+  @@index([responseId])
+  @@index([raterId])
+  @@map("battery_fix_scores")
 }

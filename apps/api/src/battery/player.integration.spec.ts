@@ -199,7 +199,8 @@ describe('Battery player and lock (HTTP)', () => {
       where: { id: attemptId },
       include: { deliveries: { include: { response: true } } },
     });
-    expect(done).toMatchObject({ status: 'SUBMITTED', declaration: 'NOTES', activeMs: 600_000 });
+    // No FIX item on the pre-test: scored by rule at submit (Phase 4).
+    expect(done).toMatchObject({ status: 'SCORED', declaration: 'NOTES', activeMs: 600_000 });
     expect(done.flags).toMatchObject({
       hiddenOver10s: 1,
       longestHiddenMs: 30_000,

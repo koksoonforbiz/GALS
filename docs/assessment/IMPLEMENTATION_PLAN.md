@@ -352,3 +352,25 @@ Found, not changed: the migrations already drift from `schema.prisma` in tables 
 - **Tests:**
   - New unit and integration tests: responses and flags (9), and the player and lock over HTTP (5).
   - E2E `e2e/battery.e2e.spec.ts` covers the age prompt, practice question, all 19 items, the lock on all three AI routes and the redirect, a hidden tab and a long paste flagged, the declaration, submit, the lock lifting, and the stored attempt, responses and events.
+
+### Phase 4: scoring (done 2026-11-26, awaiting go-ahead for Phase 5)
+
+- **Deterministic scorers** in `packages/shared` (`scoreBatteryItem`, `BATTERY_SCORING_VERSION = battery-score-0.1.0`):
+  - SELECT scores 1 for the key; VERIFY and SCENARIO score 1 only when both tiers are right; SEQUENCE scores 2 for the exact order, 1 for one adjacent swap, else 0.
+  - "I haven't learned this yet" and a blank both score 0, under their own rules (`ihlty`, `omitted`). FIX returns null (human).
+  - Every response stores its rule id and scoring version.
+- **Scoring at submit**, in the transaction that freezes the attempt:
+  - Each response gets `autoScore`, `scorer`, `scoringVersion` and, for non-FIX items, `finalScore` and `scoredAt`.
+  - The attempt gets `autoScore` (the sum of rule scores). It becomes SCORED at once when it has no FIX item; otherwise it stays SUBMITTED until its FIX responses are resolved.
+  - The learner still receives only `{ submitted: true }`.
+- **FIX rating** (`BatteryRatingService`, staff routes `/api/battery-admin/*`, private door):
+  - Two raters, blind to learner, occasion, form and condition: the payload holds an opaque response id, the item stem, the anchored 0–3 rubric and the text. Each rater sees the queue in their own sha256 order.
+  - Owners, admins and staff named as raters (`efa_rater_assignments`) can rate. A third rater is refused (`TWO_RATERS`).
+  - Raters can correct their score; the correction is a new row (`battery_fix_scores`, append-only by trigger, `CHECK score 0–3`), and the latest row per rater counts.
+  - 0 or 1 point apart resolves to the mean (`human:mean`). More than 1 apart goes to adjudication by the course owner or an admin who was not one of the two raters (`human:adjudicator`).
+  - After every score the response and attempt are settled again. A correction that re-opens a disagreement takes the attempt back to SUBMITTED.
+- **Agreement:** exact and within-1 agreement and quadratic-weighted κ on 0–3, overall and per item, plus counts waiting for raters, waiting for adjudication and adjudicated.
+- **Not reachable by an LLM:** battery responses are only in battery tables. `scoring.spec.ts` fails the build if any non-test file in `src/battery` imports an LLM, grading, worker or learning-interventions module.
+- **Staff page** `/teacher/courses/:id/battery` (admin bundle), linked from the course builder, with Rate, Adjudicate and Agreement tabs.
+- **Migration `20261127120000_battery_phase4`** (additive): `battery_fix_scores`; `final_score`, `final_scorer` and `scored_at` on `battery_responses`; `final_score` and `scored_at` on `battery_attempts`.
+- **Tests:** 15 new (scorers, adjacent swap, FIX resolution and corrections, the import check; scoring at submit, the blinded queue, two raters only, rater refused as adjudicator, adjudication, corrections and history, agreement over HTTP). The API suite passes 915/915 (one Phase 3 expectation updated: a pre-test without FIX is now SCORED at submit).

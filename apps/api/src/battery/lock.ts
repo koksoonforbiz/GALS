@@ -89,13 +89,11 @@ export class BatteryLockGuard implements CanActivate {
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    const req = ctx
-      .switchToHttp()
-      .getRequest<{
-        user?: { id: string; role: string };
-        route?: { path?: string };
-        url?: string;
-      }>();
+    const req = ctx.switchToHttp().getRequest<{
+      user?: { id: string; role: string };
+      route?: { path?: string };
+      url?: string;
+    }>();
     const user = req.user;
     if (!user || user.role !== 'student') return true;
     const lock = await batteryLockState(this.prisma, user.id);

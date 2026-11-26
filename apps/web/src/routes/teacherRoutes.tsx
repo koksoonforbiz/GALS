@@ -20,6 +20,7 @@ import { StudentTextMiningPage } from '../features/text-mining/pages/StudentText
 import { EfaAdminPage } from '../pages/teacher/efa/EfaAdminPage';
 import { EfaCodingPage } from '../pages/teacher/efa/EfaCodingPage';
 import { KnowledgeTestsAdminPage } from '../pages/teacher/knowledge/KnowledgeTestsAdminPage';
+import { BatteryAdminPage } from '../pages/teacher/battery/BatteryAdminPage';
 import { AnnouncementsPage } from '../pages/teacher/AnnouncementsPage';
 
 // Teacher/admin routes, moved verbatim from App.tsx. Only ever mounted by
@@ -41,6 +42,7 @@ export const teacherRoutes: RouteObject[] = [
     path: '/teacher/courses/:courseId/knowledge-tests',
     element: staff(<KnowledgeTestsAdminPage />),
   },
+  { path: '/teacher/courses/:courseId/battery', element: staff(<BatteryAdminPage />) },
   {
     path: '/teacher/courses/:courseId/generate-questions',
     element: staff(<QuestionGenerationPage />),
