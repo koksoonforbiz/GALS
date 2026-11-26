@@ -14,12 +14,13 @@
  * On a production image: npx --no-install ts-node --transpile-only -P tsconfig.json \
  *   prisma/scripts/import-kc-map.ts --file /battery/KC_map_v0.xlsx
  */
-import { PrismaClient, Prisma } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readWorkbook, sheetRows } from '../../src/battery/xlsx';
 import { parseKcMap } from '../../src/battery/kc-map';
+import { writeKcMap } from '../../src/battery/persist';
 
 interface Options {
   file: string;
@@ -107,51 +108,17 @@ async function main() {
       console.log(`[dry-run] would create ${opts.studyKey} ${opts.version}`);
       return;
     }
-    await prisma.$transaction(
-      async (tx) => {
-        const v = await tx.kcMapVersion.create({
-          data: {
-            studyKey: opts.studyKey,
-            version: opts.version,
-            sourceFile: path.basename(opts.file),
-            sourceSha256: sha,
-            kcCount: r.kcs,
-            edgeCount: r.edges,
-            report: { ...r, exclusionList: result.exclusions } as unknown as Prisma.InputJsonValue,
-          },
-        });
-        await tx.kcMapKc.createMany({
-          data: result.kcs.map((k) => ({
-            versionId: v.id,
-            ...k,
-            misconceptions: k.misconceptions as unknown as Prisma.InputJsonValue,
-          })),
-        });
-        const ids = new Map(
-          (
-            await tx.kcMapKc.findMany({
-              where: { versionId: v.id },
-              select: { id: true, kcCode: true },
-            })
-          ).map((k) => [k.kcCode, k.id]),
-        );
-        await tx.kcMapEdge.createMany({
-          data: result.edges.map((e) => ({
-            versionId: v.id,
-            kcId: ids.get(e.kc)!,
-            prerequisiteKcId: ids.get(e.prerequisite)!,
-            strength: e.strength,
-            sme1Rating: e.sme1Rating,
-            sme2Rating: e.sme2Rating,
-            notes: e.notes,
-          })),
-        });
-        console.log(
-          `created ${opts.studyKey} ${opts.version}: ${r.kcs} KCs, ${r.edges} edges (${v.id})`,
-        );
+    const id = await writeKcMap(
+      prisma,
+      {
+        studyKey: opts.studyKey,
+        version: opts.version,
+        sourceFile: path.basename(opts.file),
+        sourceSha256: sha,
       },
-      { timeout: 60_000 },
+      result,
     );
+    console.log(`created ${opts.studyKey} ${opts.version}: ${r.kcs} KCs, ${r.edges} edges (${id})`);
   } finally {
     await prisma.$disconnect();
   }

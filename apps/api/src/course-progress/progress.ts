@@ -20,7 +20,7 @@ export interface ProgressGate {
   moduleId: string;
   position: 'BEFORE_MODULE' | 'AFTER_MODULE';
   sequence: number;
-  step: 'questionnaire' | 'puzzles' | 'knowledge';
+  step: 'questionnaire' | 'puzzles' | 'knowledge' | 'battery';
   label: string;
   occasion: string | null;
   done: boolean;

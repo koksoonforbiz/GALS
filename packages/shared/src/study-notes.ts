@@ -75,7 +75,7 @@ export interface CourseProgressStep {
   /** lessons: the module item to open */
   moduleItemId: string | null;
   /** steps: gate step code + occasion, to link to the right page */
-  step: 'questionnaire' | 'puzzles' | 'knowledge' | null;
+  step: 'questionnaire' | 'puzzles' | 'knowledge' | 'battery' | null;
   occasion: string | null;
 }
 

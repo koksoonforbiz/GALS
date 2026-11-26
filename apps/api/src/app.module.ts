@@ -49,6 +49,7 @@ import { GovernanceModule } from './governance';
 import { CourseGatesModule } from './course-gates';
 import { EfaModule } from './efa/efa.module';
 import { KnowledgeTestsModule } from './knowledge-tests/knowledge-tests.module';
+import { BatteryModule } from './battery/battery.module';
 import { StudyNotesModule } from './study-notes/study-notes.module';
 import { CourseProgressModule } from './course-progress/course-progress.module';
 import { CourseFlagsModule } from './course-flags/course-flags.module';
@@ -118,6 +119,7 @@ import { ThrottlerRedisStorage } from './common/throttle-redis.storage';
     CourseGatesModule,
     EfaModule,
     KnowledgeTestsModule,
+    BatteryModule,
     StudyNotesModule,
     CourseProgressModule,
     CourseFlagsModule,

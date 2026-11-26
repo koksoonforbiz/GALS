@@ -52,15 +52,18 @@ export class CourseProgressService {
 
     const result = computeCourseProgress(
       modules,
-      lock.steps.map(({ gate, done }) => ({
-        id: gate.id,
-        moduleId: gate.moduleId,
-        position: gate.position,
-        sequence: gate.sequence,
-        occasion: gate.occasion,
-        done,
-        ...studentGateStep(gate),
-      })),
+      // Not-required gates show only when done (as on the course page checklist).
+      lock.steps
+        .filter(({ gate, done }) => done || gate.required)
+        .map(({ gate, done }) => ({
+          id: gate.id,
+          moduleId: gate.moduleId,
+          position: gate.position,
+          sequence: gate.sequence,
+          occasion: gate.occasion,
+          done,
+          ...studentGateStep(gate),
+        })),
       sessions.map((s) => ({
         sessionNo: s.sessionNo,
         moduleId: s.moduleId,

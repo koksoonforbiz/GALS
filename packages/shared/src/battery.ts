@@ -82,6 +82,11 @@ export const batteryConfigSchema = z
     }),
     /** the same instructions on every occasion */
     instructions: z.string().min(1),
+    /** item statuses that may be delivered (RETIRED never is) */
+    deliverStatuses: z
+      .array(z.enum(['DRAFT', 'SME_REVIEWED', 'PILOTED']))
+      .min(1)
+      .default(['DRAFT', 'SME_REVIEWED', 'PILOTED']),
   })
   .superRefine((c, ctx) => {
     const targets = new Set(c.targetKcs);
@@ -162,6 +167,7 @@ export const DEFAULT_BATTERY_CONFIG: BatteryConfig = {
     'This check shows what you know right now. There is no time limit and no feedback. ' +
     'Answer on your own, without notes or AI tools. If you have not learned something yet, ' +
     'choose "I haven\'t learned this yet". For each answer, say how sure you are.',
+  deliverStatuses: ['DRAFT', 'SME_REVIEWED', 'PILOTED'],
 };
 
 /** Session number of a KC code (0 for prerequisites). */
@@ -180,3 +186,93 @@ export function ageBandOf(age: number, bands: BatteryConfig['allocation']['ageBa
 /** Age must be known: the battery refuses to start without one (decision 2026-11-26). */
 export const BATTERY_AGE_MIN = 16;
 export const BATTERY_AGE_MAX = 99;
+
+/** Maximum score per format (design §2): SEQUENCE 2, FIX 3, others 1. */
+export const BATTERY_MAX_SCORE: Record<BatteryItemFormat, number> = {
+  SELECT: 1,
+  VERIFY: 1,
+  SCENARIO: 1,
+  SEQUENCE: 2,
+  FIX: 3,
+};
+
+/** Selected-response formats: they offer "I haven't learned this yet" and a 1–4 confidence rating. */
+export const BATTERY_SELECTED_RESPONSE: ReadonlySet<BatteryItemFormat> = new Set([
+  'SELECT',
+  'VERIFY',
+  'SEQUENCE',
+  'SCENARIO',
+]);
+
+export interface BatteryChoice {
+  id: string;
+  text: string;
+}
+
+/** What a learner receives for one delivered item: no key, rationale, rubric, KC or estimates. */
+export interface BatteryStudentItem {
+  deliveryId: string;
+  position: number;
+  format: BatteryItemFormat;
+  stem: string;
+  /** SELECT */
+  choices?: BatteryChoice[];
+  /** VERIFY: verdicts then reasons */
+  verdicts?: BatteryChoice[];
+  reasons?: BatteryChoice[];
+  /** SCENARIO: two tiers */
+  tier1?: BatteryChoice[];
+  tier2?: BatteryChoice[];
+  /** SEQUENCE: steps in display order */
+  steps?: BatteryChoice[];
+  /** FIX */
+  maxChars?: number;
+  /** selected-response items: "I haven't learned this yet" and confidence 1–4 */
+  selectedResponse: boolean;
+}
+
+export type BatteryOccasionState =
+  | 'available'
+  | 'in_progress'
+  | 'submitted'
+  | 'locked'
+  | 'not_yet_open'
+  | 'closed'
+  | 'not_applicable';
+
+export interface BatteryOccasionStatus {
+  role: BatteryRole;
+  state: BatteryOccasionState;
+  reasonCode?: string;
+  reason?: string;
+  opensAt?: string;
+  closesAt?: string;
+}
+
+export const BATTERY_GATE_OCCASIONS = ['PRE', 'POST_IMMEDIATE'] as const;
+
+/** Neutral student-facing labels (blinding: no construct names). */
+export function batteryLabel(role: BatteryRole): string {
+  switch (role) {
+    case 'PRE':
+      return 'Knowledge check: start of the course';
+    case 'POST_IMMEDIATE':
+      return 'Knowledge check: end of the course';
+    case 'R_DELAYED':
+      return 'Follow-up knowledge check';
+    case 'T_NEAR':
+      return 'Follow-up scenarios';
+    default:
+      return 'Knowledge check';
+  }
+}
+
+/** URL slug of an occasion in the student app. */
+export const BATTERY_SLUG: Record<BatteryRole, string> = {
+  PRE: 'pre',
+  POST_IMMEDIATE: 'post',
+  R_DELAYED: 'follow-up',
+  T_NEAR: 'scenarios',
+  MODULE_CHECK: 'module-check',
+  PRACTICE: 'practice',
+};

@@ -1,6 +1,12 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CourseGate, CourseGateKind } from '@prisma/client';
-import { knowledgeTestLabel, parseKnowledgeTestOccasion, type StudentGateStep } from '@ats/shared';
+import {
+  batteryLabel,
+  knowledgeTestLabel,
+  parseKnowledgeTestOccasion,
+  type BatteryRole,
+  type StudentGateStep,
+} from '@ats/shared';
 import { PrismaService } from '../prisma';
 import { SecurityEventService } from '../auth/security-event.service';
 import { ActivityLogService } from '../activity-log/activity-log.service';
@@ -16,6 +22,7 @@ const STUDENT_STEP: Record<CourseGateKind, { step: StudentGateStep['step']; labe
   EF_QUESTIONNAIRE: { step: 'questionnaire', label: 'About you and how you feel today' },
   EF_TESTS: { step: 'puzzles', label: 'Attention and memory puzzles' },
   KNOWLEDGE_TEST: { step: 'knowledge', label: 'Knowledge check' },
+  BATTERY: { step: 'battery', label: 'Knowledge check' },
 };
 
 /** The neutral label and step code a student sees for one gate. */
@@ -30,6 +37,9 @@ export function studentGateStep(gate: Pick<CourseGate, 'kind' | 'occasion'>): {
   return {
     ...STUDENT_STEP[gate.kind],
     ...(kt ? { label: knowledgeTestLabel(kt.kind, kt.sessionNo) } : {}),
+    ...(gate.kind === 'BATTERY' && gate.occasion
+      ? { label: batteryLabel(gate.occasion as BatteryRole) }
+      : {}),
   };
 }
 
@@ -70,16 +80,22 @@ export class CourseGateService {
     return computeLockState(modules, gates, new Set(done.map((d) => d.gateId)));
   }
 
-  /** Checklist for the course page, in course order. */
+  /**
+   * Checklist for the course page, in course order. A gate that is no longer
+   * required (turned off, or replaced: the old pre/post study knowledge
+   * checks after the battery switch) shows only to students who did it.
+   */
   async studentSteps(studentId: string, courseId: string): Promise<StudentGateStep[]> {
     const { steps } = await this.lockState(studentId, courseId);
-    return steps.map(({ gate, done, next }) => ({
-      gateId: gate.id,
-      ...studentGateStep(gate),
-      occasion: gate.occasion,
-      done,
-      next,
-    }));
+    return steps
+      .filter(({ gate, done }) => done || gate.required)
+      .map(({ gate, done, next }) => ({
+        gateId: gate.id,
+        ...studentGateStep(gate),
+        occasion: gate.occasion,
+        done,
+        next,
+      }));
   }
 
   private async isActiveStudent(studentId: string, courseId: string): Promise<boolean> {

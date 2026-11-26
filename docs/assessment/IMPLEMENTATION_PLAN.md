@@ -286,3 +286,39 @@ Each phase ends with tests, a summary and a stop for your go-ahead, as the promp
 - Inputs copied to `docs/assessment/KC_map_v0.xlsx` (sha256 428cfd5c…) and `docs/assessment/assessment_design_v0.md`.
 
 Found, not changed: the migrations already drift from `schema.prisma` in tables outside the battery (`replay_annotations`, `replay_codes`, `derived_at_risk_flags`, `password_history`, `security_events`, `session_replay_snapshots`, two `chunk_kind` indexes). As a result `prisma migrate dev` on the dev database asks for a reset. The battery migration was written with `prisma migrate diff` instead.
+
+### Phase 2: administration engine (done 2026-11-26, awaiting go-ahead for Phase 3)
+
+- **Migration `20261127100000_battery_phase2`** (additive):
+  - Tables `battery_attempts` (one per learner and occasion), `battery_deliveries` (append-only by trigger) and `battery_responses` (used from Phase 3).
+  - Enums `BatteryAttemptStatus` and `BatteryDeclaration`.
+  - Gate kind `BATTERY` (`ALTER TYPE … ADD VALUE IF NOT EXISTS`).
+- **`src/battery/sampler.ts`** (pure) builds the exact item list:
+  - PRE: 19 items, form X, all prerequisites × sets 1–2 plus the 5 pre-tested targets × set 1 (12 items with one item per prerequisite).
+  - POST_IMMEDIATE: 20 items, the other form, sets 1–2.
+  - R_DELAYED: 13 items, form C, set 3 plus set 2 for S2.K4, S6.K8 and S7.K2.
+  - T_NEAR: 6 scenarios from T1; F14 is held in reserve.
+  - The newest deliverable version of each item is used; RETIRED items never are.
+  - It names any missing cell and refuses two items for one cell.
+  - Order is FIXED by default, or SHUFFLED with a seed per learner and occasion; the mode and seed are stored with the attempt.
+- **`src/battery/schedule.ts`** (pure) gives each occasion's state:
+  - PRE and POST_IMMEDIATE follow the course-gate sequence.
+  - R_DELAYED and T_NEAR open in the window from day 7 to day 14 after the POST_IMMEDIATE submit. An attempt started inside the window can be finished after it closes.
+  - Learners who kept the old pre-test get "not applicable" for PRE.
+- **`BatteryAdministrationService`**:
+  - `status` (with `needsAge`).
+  - `start` assigns the learner if needed, then writes the attempt and every delivery in one transaction before returning items.
+  - The student payload holds no key, rationale, rubric, KC code or estimate.
+  - Resuming returns the stored items in the stored order; concurrent starts give one attempt; placeholders are refused in production.
+  - The study a course runs is the one its BATTERY gates point to (`config.studyId`).
+- **Switch-over** (`src/battery/gates.ts`, `pnpm run switch:battery-gates`):
+  - The old PRE_STUDY and POST_STUDY gates are removed if nobody completed them, otherwise kept as not required.
+  - Battery gates are placed at sequence 30 (before Session 1) and 900 (after Session 8).
+  - Legacy learners' PRE gate is completed as a staff override with a reason.
+  - It is idempotent, supports `--dry-run` (rolled back), and refuses to run until the bank covers every occasion.
+- **Not-required gates** now show in the checklist and the home-page progress only to students who completed them (`CourseGateService.studentSteps`, `course-progress`). Without this, the old pre-study check would show as locked to the 7 learners who never took it.
+- **Student checklist step `battery`** links to `/student/courses/:id/battery/pre|post`; the page comes in Phase 3.
+- **`pnpm run seed:battery-placeholders`**: development only; refuses unless the database is on localhost and `NODE_ENV` is not production.
+- **Shared code:** a `deliverStatuses` setting (default DRAFT, SME_REVIEWED, PILOTED), `BATTERY_MAX_SCORE`, the student item type and neutral labels.
+- **Reminders:** none (decision 10). The window dates are in the status for the course page.
+- **Tests:** 29 new (sampler, including no PRE/POST overlap over 1,000 allocated learners; schedule; administration against the database from switch-over to T-near). The API suite passes 883/883, and the route, bundle and catalogue checks pass.

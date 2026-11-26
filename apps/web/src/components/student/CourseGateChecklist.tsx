@@ -25,6 +25,10 @@ export function stepHref(
   if ((s.step === 'questionnaire' || s.step === 'puzzles') && s.occasion) {
     return `/student/courses/${courseId}/puzzles/${s.occasion}`;
   }
+  if (s.step === 'battery' && s.occasion) {
+    const slug = s.occasion === 'PRE' ? 'pre' : s.occasion === 'POST_IMMEDIATE' ? 'post' : null;
+    return slug ? `/student/courses/${courseId}/battery/${slug}` : null;
+  }
   if (s.step === 'knowledge' && s.occasion) {
     const p = knowledgePath(s.occasion);
     return p ? `/student/courses/${courseId}/knowledge-check/${p}` : null;

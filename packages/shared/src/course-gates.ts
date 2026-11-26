@@ -9,7 +9,7 @@ export type GateUnlockRequest = z.infer<typeof GateUnlockSchema>;
 /** One step of the student's "Before you start" checklist (neutral wording only). */
 export interface StudentGateStep {
   gateId: string;
-  step: 'questionnaire' | 'puzzles' | 'knowledge';
+  step: 'questionnaire' | 'puzzles' | 'knowledge' | 'battery';
   occasion: string | null;
   label: string;
   done: boolean;

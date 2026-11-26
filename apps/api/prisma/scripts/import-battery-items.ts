@@ -13,12 +13,14 @@
  *   pnpm run import:battery-items -- --file items.xlsx [--sheet Items] \
  *     [--study-key prompting-battery] [--kc-map-version v0] [--dry-run]
  */
-import { PrismaClient, type Prisma } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readWorkbook, sheetRows } from '../../src/battery/xlsx';
 import type { ExclusionRow, KcLevel } from '../../src/battery/kc-map';
 import { parseItems, PLACEHOLDER_PREFIX } from '../../src/battery/items';
+import { writeItems } from '../../src/battery/persist';
+import { blueprintCoverage } from '../../src/battery/blueprint';
 
 interface Options {
   file: string;
@@ -65,7 +67,6 @@ async function main() {
     });
     if (!version) throw new Error(`KC map ${opts.studyKey} ${opts.kcMapVersion} not imported yet`);
     const kcLevels = new Map<string, KcLevel>(version.kcs.map((k) => [k.kcCode, k.level]));
-    const kcIds = new Map(version.kcs.map((k) => [k.kcCode, k.id]));
     const exclusions = ((version.report as { exclusionList?: ExclusionRow[] }).exclusionList ??
       []) as ExclusionRow[];
 
@@ -86,70 +87,16 @@ async function main() {
       process.exit(2);
     }
 
-    const report = { created: 0, unchanged: 0, statusUpdated: 0, refused: [] as string[] };
-    const plan: Array<(tx: Prisma.TransactionClient) => Promise<unknown>> = [];
-    for (const it of items) {
-      const existing = await prisma.batteryItem.findUnique({
-        where: { itemId_version: { itemId: it.itemId, version: it.version } },
-      });
-      if (existing) {
-        if (existing.kcMapVersionId !== version.id) {
-          report.refused.push(`${it.itemId}@${it.version}: belongs to another KC map version`);
-        } else if (existing.contentSha256 !== it.contentSha256) {
-          report.refused.push(
-            `${it.itemId}@${it.version}: content differs from the stored version; import it as version ${it.version + 1}`,
-          );
-        } else if (existing.status !== it.status) {
-          report.statusUpdated++;
-          plan.push((tx) =>
-            tx.batteryItem.update({ where: { id: existing.id }, data: { status: it.status } }),
-          );
-        } else report.unchanged++;
-        continue;
-      }
-      report.created++;
-      plan.push((tx) =>
-        tx.batteryItem.create({
-          data: {
-            itemId: it.itemId,
-            version: it.version,
-            kcMapVersionId: version.id,
-            form: it.form,
-            isomorphSet: it.isomorphSet,
-            kcRole: it.kcRole,
-            soloLevel: it.soloLevel,
-            format: it.format,
-            family: it.family,
-            stem: it.stem,
-            options: it.options as object,
-            answerKey: it.answerKey ?? undefined,
-            distractorRationale: it.distractorRationale ?? undefined,
-            scenarioDomain: it.scenarioDomain,
-            tNear: it.tNear,
-            modelDependent: it.modelDependent,
-            estDifficulty: it.estDifficulty,
-            estSeconds: it.estSeconds,
-            rubric: it.rubric ?? undefined,
-            status: it.status,
-            contentSha256: it.contentSha256,
-            kcs: { create: it.kcCodes.map((c) => ({ kcId: kcIds.get(c)! })) },
-          },
-        }),
-      );
-    }
+    const report = await writeItems(prisma, version.id, items, { dryRun: opts.dryRun });
     if (report.refused.length) {
       console.error(`REFUSED: ${report.refused.length} item(s), nothing written`);
       for (const e of report.refused) console.error(`  - ${e}`);
       process.exit(2);
     }
-    if (!opts.dryRun)
-      await prisma.$transaction(
-        async (tx) => {
-          for (const p of plan) await p(tx);
-        },
-        { timeout: 120_000 },
-      );
     console.log(`${opts.dryRun ? '[dry-run] ' : ''}${JSON.stringify(report)}`);
+    const cov = blueprintCoverage(items);
+    console.log(`blueprint v0: ${cov.filled} of ${cov.cells} cells filled by this file`);
+    for (const m of cov.formatMismatch) console.log(`  format differs from the blueprint: ${m}`);
   } finally {
     await prisma.$disconnect();
   }

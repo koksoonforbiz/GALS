@@ -3271,6 +3271,8 @@ enum CourseGateKind {
   EF_TESTS
   /// Reserved for the pre/post knowledge tests (later prompts).
   KNOWLEDGE_TEST
+  /// KC-tagged pre/post battery (docs/assessment/IMPLEMENTATION_PLAN.md); config { studyId }
+  BATTERY
 }
 
 enum CourseGatePosition {
@@ -3866,8 +3868,9 @@ model BatteryItem {
   contentSha256       String            @map("content_sha256")
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz
 
-  kcMapVersion KcMapVersion    @relation(fields: [kcMapVersionId], references: [id], onDelete: Restrict)
+  kcMapVersion KcMapVersion      @relation(fields: [kcMapVersionId], references: [id], onDelete: Restrict)
   kcs          BatteryItemKc[]
+  deliveries   BatteryDelivery[]
 
   @@unique([itemId, version])
   @@index([kcMapVersionId, form, isomorphSet])
@@ -3931,7 +3934,8 @@ model BatteryAssessment {
   dueTo          DateTime?   @map("due_to") @db.Timestamptz
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
-  study BatteryStudy @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  study    BatteryStudy     @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  attempts BatteryAttempt[]
 
   @@unique([studyId, role])
   @@map("battery_assessments")
@@ -3980,11 +3984,113 @@ model BatteryAssignment {
   source            BatteryAssignmentSource @default(NEW)
   createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz
 
-  study BatteryStudy           @relation(fields: [studyId], references: [id], onDelete: Restrict)
-  block BatteryAllocationBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  study    BatteryStudy           @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  block    BatteryAllocationBlock @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  attempts BatteryAttempt[]
 
   @@unique([studyId, studentId])
   @@unique([blockId, blockPosition])
   @@index([studentId])
   @@map("battery_assignments")
+}
+
+enum BatteryAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  SCORED
+}
+
+enum BatteryDeclaration {
+  NO
+  NOTES
+  AI
+  BOTH
+}
+
+/// One sitting of one occasion. One per (assignment, assessment): resumable, never re-taken.
+model BatteryAttempt {
+  id               String               @id @default(uuid()) @db.Uuid
+  assignmentId     String               @map("assignment_id") @db.Uuid
+  assessmentId     String               @map("assessment_id") @db.Uuid
+  studentId        String               @map("student_id") @db.Uuid
+  /// joins to activity_logs (plain column, no relation)
+  studentSessionId String?              @map("student_session_id") @db.Uuid
+  status           BatteryAttemptStatus @default(IN_PROGRESS)
+  /// the form delivered (A, B, C, T1, T2)
+  form             BatteryForm
+  /// FIXED or SHUFFLED, and the seed used (logged either way)
+  orderMode        String               @map("order_mode")
+  orderSeed        String               @map("order_seed")
+  itemCount        Int                  @map("item_count")
+  maxScore         Float                @map("max_score")
+  scoringVersion   String               @map("scoring_version")
+  startedAt        DateTime             @default(now()) @map("started_at") @db.Timestamptz
+  submittedAt      DateTime?            @map("submitted_at") @db.Timestamptz
+  activeMs         Int?                 @map("active_ms")
+  declaration      BatteryDeclaration?
+  /// contamination flags: { hiddenOver10s, longestHiddenMs, pastesOver50, longestPaste }
+  flags            Json?
+  autoScore        Float?               @map("auto_score")
+
+  assignment BatteryAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  assessment BatteryAssessment @relation(fields: [assessmentId], references: [id], onDelete: Restrict)
+  deliveries BatteryDelivery[]
+
+  @@unique([assignmentId, assessmentId])
+  @@index([studentId])
+  @@index([assessmentId])
+  @@map("battery_attempts")
+}
+
+/// What was delivered, written before the first item is shown. Append-only (trigger).
+model BatteryDelivery {
+  id          String            @id @default(uuid()) @db.Uuid
+  attemptId   String            @map("attempt_id") @db.Uuid
+  position    Int
+  itemPk      String            @map("item_pk") @db.Uuid
+  /// stable item id and version, copied for exports
+  itemId      String            @map("item_id")
+  itemVersion Int               @map("item_version")
+  form        BatteryForm
+  isomorphSet Int               @map("isomorph_set")
+  kcCodes     String[]          @map("kc_codes")
+  format      BatteryItemFormat
+  maxScore    Float             @map("max_score")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  attempt  BatteryAttempt   @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+  item     BatteryItem      @relation(fields: [itemPk], references: [id], onDelete: Restrict)
+  response BatteryResponse?
+
+  @@unique([attemptId, position])
+  @@unique([attemptId, itemPk])
+  @@index([itemPk])
+  @@map("battery_deliveries")
+}
+
+/// The learner's answer to one delivered item. Saved until submit, frozen after.
+model BatteryResponse {
+  id                 String    @id @default(uuid()) @db.Uuid
+  deliveryId         String    @unique @map("delivery_id") @db.Uuid
+  /// by format: { option } | { verdict, reason } | { tier1, tier2 } | { order } | { text }
+  response           Json?
+  /// "I haven't learned this yet"
+  ihlty              Boolean   @default(false)
+  /// 1–4 (selected-response items)
+  confidence         Int?
+  firstShownAt       DateTime? @map("first_shown_at") @db.Timestamptz
+  firstInteractionAt DateTime? @map("first_interaction_at") @db.Timestamptz
+  answeredAt         DateTime? @map("answered_at") @db.Timestamptz
+  activeMs           Int       @default(0) @map("active_ms")
+  autoScore          Float?    @map("auto_score")
+  maxScore           Float     @map("max_score")
+  /// scorer rule id or human
+  scorer             String?
+  scoringVersion     String?   @map("scoring_version")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  delivery BatteryDelivery @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+
+  @@map("battery_responses")
 }
