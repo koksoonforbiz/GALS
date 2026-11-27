@@ -224,8 +224,10 @@ export class ResearchExportsService {
   /**
    * One row per student (plan Phase 5.2 #2): the outcomes any process
    * indicator is judged against. Transfer score = mean of scored transfer
-   * tasks as a share of the rubric maximum; delayed test is not in the
-   * course yet (column kept, empty).
+   * tasks as a share of the rubric maximum. Delayed test = the final score
+   * of the KC-tagged battery's delayed retention form (R_DELAYED), once it is
+   * fully scored; empty otherwise (not taken, or a FIX answer still waiting
+   * for its raters). Total points, out of the attempt's max score.
    */
   async outcomesCsv(courseId: string): Promise<string> {
     const salt = this.salt();
@@ -249,6 +251,19 @@ export class ResearchExportsService {
         _count: { _all: true },
       }),
     ]);
+
+    const delayed = new Map(
+      (
+        await this.prisma.batteryAttempt.findMany({
+          where: {
+            status: 'SCORED',
+            assessment: { role: 'R_DELAYED', study: { courseId } },
+          },
+          orderBy: { submittedAt: 'asc' },
+          select: { studentId: true, finalScore: true },
+        })
+      ).map((a) => [a.studentId, a.finalScore]),
+    );
 
     const allowed = await this.researchFilter(courseId);
     const students = [
@@ -319,7 +334,7 @@ export class ResearchExportsService {
           latest.size,
           t.length,
           round(mean(t.map((x) => x.total / x.maxTotal))),
-          '',
+          round(delayed.get(sid) ?? null),
           runs.find((r) => r.studentId === sid)?._count._all ?? 0,
           versions.find((v) => v.studentId === sid)?._count._all ?? 0,
           LIBRARY_VERSION,

@@ -102,6 +102,12 @@ async function main() {
   const tpw = password();
   const spw = password();
   const teacher = await user('battery-teacher@gals.test', 'Battery Teacher', 'teacher', tpw);
+  // Two raters for the FIX queue (staff named as raters for the course).
+  const rpw = [password(), password()];
+  const raters = [
+    await user('battery-rater-1@gals.test', 'Battery Rater 1', 'teacher', rpw[0]!),
+    await user('battery-rater-2@gals.test', 'Battery Rater 2', 'teacher', rpw[1]!),
+  ];
   const tag = randomBytes(3).toString('hex');
   const login = `battery-student-${tag}`;
   const student = await user(`${login}@gals.test`, `Battery Student ${tag}`, 'student', spw, login);
@@ -147,6 +153,14 @@ async function main() {
       },
     });
   await switchToBattery(prisma, { courseId: course.id, studyId: study.id, staffId: teacher.id });
+  for (const r of raters)
+    await prisma.efaRaterAssignment.upsert({
+      where: {
+        courseId_taskCode_raterId: { courseId: course.id, taskCode: 'battery', raterId: r.id },
+      },
+      create: { courseId: course.id, taskCode: 'battery', raterId: r.id },
+      update: {},
+    });
   await prisma.enrollment.upsert({
     where: { studentId_courseId: { studentId: student.id, courseId: course.id } },
     create: { studentId: student.id, courseId: course.id, status: 'ACTIVE' },
@@ -162,6 +176,10 @@ async function main() {
       `E2E_STUDENT_ID=${student.id}`,
       `E2E_TEACHER_EMAIL=battery-teacher@gals.test`,
       `E2E_TEACHER_PASSWORD=${tpw}`,
+      `E2E_RATER1_EMAIL=battery-rater-1@gals.test`,
+      `E2E_RATER1_PASSWORD=${rpw[0]}`,
+      `E2E_RATER2_EMAIL=battery-rater-2@gals.test`,
+      `E2E_RATER2_PASSWORD=${rpw[1]}`,
       '',
     ].join('\n'),
   );

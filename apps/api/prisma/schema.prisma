@@ -3820,6 +3820,7 @@ model KcMapKc {
   edgesTo   KcMapEdge[]     @relation("KcMapEdgeKc")
   edgesFrom KcMapEdge[]     @relation("KcMapEdgePrerequisite")
   items     BatteryItemKc[]
+  evidence  BatteryKcEvidence[]
 
   @@unique([versionId, kcCode])
   @@map("kc_map_kcs")
@@ -3917,6 +3918,7 @@ model BatteryStudy {
   assessments  BatteryAssessment[]
   assignments  BatteryAssignment[]
   blocks       BatteryAllocationBlock[]
+  kcEvidence   BatteryKcEvidence[]
 
   @@unique([studyKey, studyVersion])
   @@index([courseId])
@@ -4107,7 +4109,8 @@ model BatteryResponse {
   scoredAt           DateTime? @map("scored_at") @db.Timestamptz
 
   delivery  BatteryDelivery   @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
-  fixScores BatteryFixScore[]
+  fixScores  BatteryFixScore[]
+  kcEvidence BatteryKcEvidence[]
 
   @@map("battery_responses")
 }
@@ -4139,4 +4142,46 @@ model BatteryFixScore {
   @@index([responseId])
   @@index([raterId])
   @@map("battery_fix_scores")
+}
+
+enum BatteryEvidenceSource {
+  PRE_TEST
+}
+
+/// KC evidence from the battery (Phase 5): one row per scored PRE response and
+/// KC the item loads on, for a later mastery model to use as priors (no BKT
+/// is built). The item's whole score counts for each of its KCs. Derived from
+/// battery_responses: rewritten whenever the response's final score changes
+/// (a FIX correction), and removed while a FIX response is unresolved.
+model BatteryKcEvidence {
+  id             String                @id @default(uuid()) @db.Uuid
+  /// plain column, no relation on User
+  studentId      String                @map("student_id") @db.Uuid
+  studyId        String                @map("study_id") @db.Uuid
+  kcId           String                @map("kc_id") @db.Uuid
+  kcCode         String                @map("kc_code")
+  responseId     String                @map("response_id") @db.Uuid
+  itemId         String                @map("item_id")
+  itemVersion    Int                   @map("item_version")
+  source         BatteryEvidenceSource
+  score          Float
+  maxScore       Float                 @map("max_score")
+  /// "I haven't learned this yet" (score 0, kept apart from a wrong answer)
+  ihlty          Boolean               @default(false)
+  /// rule id, or human:mean / human:adjudicator
+  scorer         String
+  scoringVersion String                @map("scoring_version")
+  /// when the learner answered (null if omitted)
+  observedAt     DateTime?             @map("observed_at") @db.Timestamptz
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz
+
+  study    BatteryStudy    @relation(fields: [studyId], references: [id], onDelete: Restrict)
+  kc       KcMapKc         @relation(fields: [kcId], references: [id], onDelete: Restrict)
+  response BatteryResponse @relation(fields: [responseId], references: [id], onDelete: Restrict)
+
+  @@unique([responseId, kcId])
+  @@index([studentId])
+  @@index([studyId, kcId])
+  @@map("battery_kc_evidence")
 }

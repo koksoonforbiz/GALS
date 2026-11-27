@@ -3,7 +3,7 @@
  * autosave answers and timing, the closing self-declaration, and submit.
  * After submit nothing can change (409 ALREADY_SUBMITTED). Submit also
  * computes the contamination flags, completes the course gate (PRE,
- * POST_IMMEDIATE) and logs BATTERY_SUBMITTED. No score or feedback is
+ * POST_IMMEDIATE), writes PRE responses as KC evidence and logs BATTERY_SUBMITTED. No score or feedback is
  * returned: the answer is only { submitted: true }.
  */
 import {
@@ -29,6 +29,7 @@ import { ActivityLogService } from '../activity-log/activity-log.service';
 import { ActivityAction } from '../activity-log/activity-action.enum';
 import { mergeEntry, type StoredResponse } from './responses';
 import { contaminationFlags, type BatteryFlags } from './contamination';
+import { syncKcEvidence } from './evidence';
 import { batteryLockState } from './lock';
 
 @Injectable()
@@ -231,6 +232,8 @@ export class BatteryPlayerService {
           code: 'ALREADY_SUBMITTED',
           message: 'Already submitted.',
         });
+      // PRE responses become KC evidence (source PRE_TEST), in the same transaction.
+      await syncKcEvidence(tx, attemptId);
       return {
         omitted: rows.filter((r) => r.response === null && !r.ihlty).length,
         ihlty: rows.filter((r) => r.ihlty).length,

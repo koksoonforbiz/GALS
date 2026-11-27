@@ -11,6 +11,7 @@
  *  - 0 or 1 point apart → the mean; more than 1 apart → adjudication by the
  *    course owner or an admin who was not one of the two raters.
  *  - When every FIX response of an attempt is resolved, the attempt is SCORED.
+ *    PRE KC evidence follows the final scores (evidence.ts).
  *
  * Who: course owner and admins; staff named as raters for the course
  * (efa_rater_assignments) may rate, not adjudicate.
@@ -20,6 +21,7 @@ import { createHash } from 'crypto';
 import { cohensKappa, fixRaters, resolveFix, type BatteryFixRow } from '@ats/shared';
 import { PrismaService } from '../prisma';
 import { assertEfaStaff } from '../efa/staff-access';
+import { syncKcEvidence } from './evidence';
 
 export interface Staff {
   id: string;
@@ -224,6 +226,7 @@ export class BatteryRatingService {
           }
         : { status: 'SUBMITTED', finalScore: null, scoredAt: null },
     });
+    await syncKcEvidence(this.prisma, attemptId);
     return { state: st.state, ...(st.state === 'RESOLVED' ? { final: st.final } : {}) };
   }
 

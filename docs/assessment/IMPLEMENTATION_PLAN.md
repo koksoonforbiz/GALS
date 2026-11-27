@@ -374,3 +374,37 @@ Found, not changed: the migrations already drift from `schema.prisma` in tables 
 - **Staff page** `/teacher/courses/:id/battery` (admin bundle), linked from the course builder, with Rate, Adjudicate and Agreement tabs.
 - **Migration `20261127120000_battery_phase4`** (additive): `battery_fix_scores`; `final_score`, `final_scorer` and `scored_at` on `battery_responses`; `final_score` and `scored_at` on `battery_attempts`.
 - **Tests:** 15 new (scorers, adjacent swap, FIX resolution and corrections, the import check; scoring at submit, the blinded queue, two raters only, rater refused as adjudicator, adjudication, corrections and history, agreement over HTTP). The API suite passes 915/915 (one Phase 3 expectation updated: a pre-test without FIX is now SCORED at submit).
+
+### Phase 5: exports and KC evidence (done 2026-11-27, awaiting go-ahead for Phase 6)
+
+- **KC evidence** (migration `20261127130000_battery_phase5`, additive: table `battery_kc_evidence`, enum `BatteryEvidenceSource`):
+  - Every scored PRE response becomes one row per KC its item loads on, with source `PRE_TEST`, score, max score, "I haven't learned this yet", scorer, scoring version and answer time. The item's whole score counts for each of its KCs; splitting is left to the mastery model, which is not built.
+  - Written in the submit transaction (`syncKcEvidence`, `src/battery/evidence.ts`), and brought up to date after every FIX score, so a correction changes the row and an unresolved FIX answer has none. Other occasions write nothing.
+  - Learners who kept the old pre-test have no battery PRE, so no evidence.
+- **Exports** (`BatteryExportsService`, `GET /api/battery-admin/courses/:courseId/export/{file}.csv`, private door, course owner or admin; raters cannot export). All use the one research pseudonym (`RESEARCH_EXPORT_SALT`, refused without it) and the research-consent filter of the learning-event exports.
+  - `responses.csv`, long format, one row per delivered item of every submitted attempt. Columns:
+    - learner, study and assignment: pid, study key and version, assignment source (NEW / LEGACY_PRE), form order;
+    - attempt: occasion, form, order mode, status, start, submit, active time, declaration, attempt score and maximum;
+    - item: position, item id, version and status, placeholder, isomorph set, KC ids, KC role, format;
+    - answer and score: response (JSON), "I haven't learned this yet", confidence, final score, max score, rule score, scorer, scoring version;
+    - FIX: the two counting raters (pseudonymised) with their scores, and the adjudicator with theirs;
+    - timing: first shown, first interaction, answered, active time;
+    - flags: the seven contamination counts, recomputed from the streams at export time (so events that arrived after submit count), and `flags_at_submit` as stored.
+  - `assignments.csv`: pid, study, source, form order, pre-tested target and prerequisite KCs, age band and its source (no age in years), stratum, block number and size, position, seed, allocation version, time.
+  - `evidence.csv`: the PRE_TEST rows above.
+  - `qmatrix.csv`: item id and version × KC id, with form, set, role, format, SOLO level, family, T-near, status, placeholder.
+  - `kcmap.csv` (84 KCs, with the KC map version and its sha256) and `edges.csv` (131 edges, with SME rating columns).
+  - Open attempts are not exported, since they can still change.
+- **outcomes.csv** (`learning-events`): `delayed_test_score` is now the final score of the learner's R_DELAYED attempt once it is SCORED; empty when not taken or while a FIX answer waits for raters. No other column changes.
+- **Staff page:** an Exports tab on `/teacher/courses/:id/battery`.
+- **Docs:** the export route is classified in `docs/two-door/api-classification.md`; nginx needs no change (`/api/battery-admin/` is already denied on the student door).
+- **`pnpm run sync:battery-evidence`** (`[--course-id] [--dry-run]`): rebuilds PRE_TEST evidence from the final scores, for pre-tests submitted before this phase. Idempotent.
+- **Not built:** the `overview` and `config` staff views listed in §4 (the CSVs cover them).
+- **Tests:** 6 new integration tests, covering:
+  - PRE evidence per KC, including "I haven't learned this yet", and idempotent.
+  - No evidence for the post-test and the delayed form.
+  - FIX rater and adjudicator columns, pseudonymised.
+  - One row per delivered item, no real ids, and a hidden tab that arrived after submit flagged at export.
+  - Q-matrix, assignments, KC map (84), edges (131) and evidence.
+  - `delayed_test_score` filled once the delayed form is scored.
+  - Access: raters and students refused, unknown files 404.

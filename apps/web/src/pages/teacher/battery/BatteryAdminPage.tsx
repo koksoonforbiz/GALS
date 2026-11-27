@@ -6,7 +6,8 @@ import { api, ApiError } from '../../../lib/api';
  * KC-tagged battery for one course (staff, admin bundle;
  * docs/assessment/IMPLEMENTATION_PLAN.md, Phase 4): blinded scoring of the
  * FIX rewrites (two raters, anchored 0–3 rubric), adjudication of
- * disagreements over 1 point, and rater agreement. Exports come in Phase 5.
+ * disagreements over 1 point, rater agreement, and the research exports
+ * (Phase 5, pseudonymised CSVs for R).
  */
 
 interface Blinded {
@@ -34,7 +35,7 @@ interface Summary {
   kappaQuadratic: number | null;
 }
 
-type Tab = 'rate' | 'adjudicate' | 'agreement';
+type Tab = 'rate' | 'adjudicate' | 'agreement' | 'exports';
 const pct = (v: number | null) => (v === null ? '–' : `${Math.round(v * 100)}%`);
 
 export function BatteryAdminPage() {
@@ -56,6 +57,7 @@ export function BatteryAdminPage() {
             ['rate', 'Rate'],
             ['adjudicate', 'Adjudicate'],
             ['agreement', 'Agreement'],
+            ['exports', 'Exports'],
           ] as Array<[Tab, string]>
         ).map(([t, label]) => (
           <button
@@ -72,6 +74,7 @@ export function BatteryAdminPage() {
       {tab === 'rate' && <RateTab courseId={courseId} />}
       {tab === 'adjudicate' && <AdjudicateTab courseId={courseId} />}
       {tab === 'agreement' && <AgreementTab courseId={courseId} />}
+      {tab === 'exports' && <ExportsTab courseId={courseId} />}
     </div>
   );
 }
@@ -263,6 +266,62 @@ function AgreementTab({ courseId }: { courseId: string }) {
           {g.items.map((i) => row(i.itemId, i))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+const EXPORTS: Array<[string, string]> = [
+  [
+    'responses',
+    'One row per delivered item of every submitted attempt, with scores, timing and flags.',
+  ],
+  ['assignments', 'The randomisation record: form order, pre-tested KCs, stratum and block.'],
+  ['evidence', 'Pre-test answers as KC evidence (one row per answer and KC).'],
+  ['qmatrix', 'Item × KC (long format).'],
+  ['kcmap', 'The KC map the study uses.'],
+  ['edges', 'Prerequisite edges of the KC map.'],
+];
+
+function ExportsTab({ courseId }: { courseId: string }) {
+  const [note, setNote] = useState('');
+  const download = async (kind: string) => {
+    setNote('');
+    const res = await fetch(`/api/battery-admin/courses/${courseId}/export/${kind}.csv`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem('token') ?? ''}` },
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { message?: string };
+      setNote(body.message ?? `Export failed (${res.status})`);
+      return;
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `battery_${kind}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-5 text-sm">
+      <p className="text-gray-700">
+        Pseudonymised with the research salt, so the ids match the other research exports. Only
+        learners whose research consent allows it, and only submitted attempts. Flags are recomputed
+        from the tab and clipboard streams when you download.
+      </p>
+      {note && <p className="rounded bg-blue-50 px-3 py-2 text-blue-800">{note}</p>}
+      <ul className="space-y-2">
+        {EXPORTS.map(([kind, what]) => (
+          <li key={kind} className="flex items-start gap-3">
+            <button
+              type="button"
+              onClick={() => void download(kind)}
+              className="w-36 shrink-0 rounded border border-gray-300 px-3 py-1.5 text-left hover:bg-gray-50"
+            >
+              {kind}.csv
+            </button>
+            <span className="pt-1.5 text-gray-600">{what}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
