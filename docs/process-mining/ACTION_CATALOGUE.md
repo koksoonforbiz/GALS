@@ -99,8 +99,8 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 
 | Action | Level | Side | Kind | Text fields | Required metadata | Optional metadata |
 | --- | --- | --- | --- | --- | --- | --- |
-| `CHATBOT_MESSAGE_SENT` | ACT | client | instant | `message` | `hasSelection`: boolean | `contentTitle`: string, `message`: string, `messageChars`: number, `pageType`: string, `selectionLength`: number |
-| `STRATEGY_CHIP_CLICKED` | ACT | client | instant |  | `strategy`: string, `hasSelection`: boolean | `selectionLength`: number |
+| `CHATBOT_MESSAGE_SENT` | ACT | client | instant | `message` | `hasSelection`: boolean | `contentTitle`: string, `message`: string, `messageChars`: number, `pageType`: string, `selectionLength`: number, `scopeKind`: string, `scopeSlideKeys`: array, `scopeSectionIds`: array, `scopeTruncated`: boolean |
+| `STRATEGY_CHIP_CLICKED` | ACT | client | instant |  | `strategy`: string, `hasSelection`: boolean | `selectionLength`: number, `scopeKind`: string, `scopeSlideKeys`: array, `scopeSectionIds`: array, `scopeTruncated`: boolean |
 
 ## B Learning Assistant strategies
 
@@ -228,7 +228,7 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | --- | --- | --- | --- | --- | --- | --- |
 | `ITEM_EXITED` | ACT | client | interval |  | `dwellMs`: number, `activeMs`: number, `reason`: string |  |
 | `PDF_PAGE_VIEWED` | ACT | client | interval |  | `page`: number, `activeMs`: number | `pageCount`: number |
-| `TEXT_SELECTED` | ACT | client | instant | `text` | `chars`: number, `source`: string | `page`: number, `text`: string |
+| `TEXT_SELECTED` | ACT | client | instant | `text` | `chars`: number, `source`: string | `page`: number, `text`: string, `via`: string, `purpose`: string, `strategy`: string, `scopeKind`: string, `scopeSlideKeys`: array, `scopeSectionIds`: array, `scopeTruncated`: boolean |
 
 ## D Cross-cutting
 

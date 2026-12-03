@@ -48,6 +48,23 @@ const CODE_PRACTICE_MARKER_REGEX = /\n?\[CODE_PRACTICE_REQUESTED\]\s*$/;
 
 const SLIDE_BOILERPLATE_PATTERNS = [/SMU\s+Classification\s*:\s*Restricted\.?/gi];
 
+/** A well-formed "choose slides" scope from the chat request. */
+function isLessonScope(scope: unknown): scope is LessonSelectionScopeDto {
+  const kind = (scope as { kind?: unknown } | null | undefined)?.kind;
+  return typeof kind === 'string' && (LESSON_SCOPE_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * llm_turns.selection_source: 'none', 'selection' (a highlight), or
+ * 'lesson_<kind>' when the selection was built from chosen lesson slides
+ * (lesson_slide, lesson_slides, lesson_subsection, lesson_subsections,
+ * lesson_so_far, lesson_topic).
+ */
+export function selectionSourceFor(selectionLen: number, scope: unknown): string {
+  if (selectionLen <= 0) return 'none';
+  return isLessonScope(scope) ? `lesson_${scope.kind.replace('-', '_')}` : 'selection';
+}
+
 function stripSlideBoilerplate(text: string): string {
   let s = text;
   for (const p of SLIDE_BOILERPLATE_PATTERNS) s = s.replace(p, '');
@@ -90,6 +107,7 @@ import type {
   ChatRequestDto,
 } from './dto';
 import type { PracticeCoverage } from './dto/generate-practice-test.dto';
+import { LESSON_SCOPE_KINDS, type LessonSelectionScopeDto } from './dto/chat.dto';
 import { DEFAULT_PROMPTS } from './prompts/default-prompts';
 import {
   buildPracticeTestingPrompt,
@@ -4240,7 +4258,9 @@ export class LearningInterventionsService {
             {
               id: 'selection:current',
               text: sel,
-              citationLabel: `Source 1: highlighted passage`,
+              citationLabel: isLessonScope(dto.selectionScope)
+                ? `Source 1: the lesson slides the student chose`
+                : `Source 1: highlighted passage`,
             },
           ],
           images: [],
@@ -4779,7 +4799,7 @@ If they ask for the answer, a hint, or help with "it" / "this" / "the coding que
           moduleItemId: item,
           channel: 'learning_assistant',
           requestMessageId: t.requestMessageId,
-          selectionSource: selectionLen > 0 ? 'selection' : 'none',
+          selectionSource: selectionSourceFor(selectionLen, t.dto.selectionScope),
           selectionLen,
           contextSource: t.contextSource,
           currentPage:

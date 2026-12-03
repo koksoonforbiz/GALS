@@ -211,6 +211,11 @@ export const ACTION_CATALOGUE = {
       messageChars: 'number',
       pageType: 'string',
       selectionLength: 'number',
+      // Set when the context was built from chosen lesson slides (lessonScope.ts).
+      scopeKind: 'string',
+      scopeSlideKeys: 'array',
+      scopeSectionIds: 'array',
+      scopeTruncated: 'boolean',
     },
     observedN: 530,
   },
@@ -1345,7 +1350,11 @@ export const ACTION_CATALOGUE = {
     required: { page: 'number', activeMs: 'number' },
     optional: { pageCount: 'number' },
   },
-  /** Text selected on a page (with the text: study consent form). */
+  /**
+   * Text selected on a page (with the text: study consent form), or, with
+   * source 'lesson_scope', lesson slides chosen as the assistant's context
+   * (one slide, several, sub-sections, slides so far or the whole topic).
+   */
   TEXT_SELECTED: {
     level: 'ACT',
     side: 'client',
@@ -1353,7 +1362,17 @@ export const ACTION_CATALOGUE = {
     surface: 'D Course pages (Mode A)',
     textFields: ['text'],
     required: { chars: 'number', source: 'string' },
-    optional: { page: 'number', text: 'string' },
+    optional: {
+      page: 'number',
+      text: 'string',
+      via: 'string',
+      purpose: 'string',
+      strategy: 'string',
+      scopeKind: 'string',
+      scopeSlideKeys: 'array',
+      scopeSectionIds: 'array',
+      scopeTruncated: 'boolean',
+    },
   },
   /** A learning-strategy chip clicked in the chatbot. */
   STRATEGY_CHIP_CLICKED: {
@@ -1362,7 +1381,13 @@ export const ACTION_CATALOGUE = {
     kind: 'instant',
     surface: 'B Learning Assistant (docked chatbot, also beside lessons)',
     required: { strategy: 'string', hasSelection: 'boolean' },
-    optional: { selectionLength: 'number' },
+    optional: {
+      selectionLength: 'number',
+      scopeKind: 'string',
+      scopeSlideKeys: 'array',
+      scopeSectionIds: 'array',
+      scopeTruncated: 'boolean',
+    },
   },
   /** A learner prompt was shown. */
   AFFORDANCE_SHOWN: {

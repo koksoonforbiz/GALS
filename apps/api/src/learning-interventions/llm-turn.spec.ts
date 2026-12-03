@@ -2,7 +2,7 @@
  * LLM-turn record (Prompt B, P5 / R12, CAP-06/25): the request context and
  * the reply facts of every Learning Assistant turn.
  */
-import { LearningInterventionsService } from './learning-interventions.service';
+import { LearningInterventionsService, selectionSourceFor } from './learning-interventions.service';
 
 describe('LLM-turn record', () => {
   function service(opts: { attempt?: boolean; errorAgoS?: number; previous?: boolean }) {
@@ -108,5 +108,27 @@ describe('LLM-turn record', () => {
     await expect(
       (svc as unknown as { recordLlmTurn: (t: typeof turn) => Promise<void> }).recordLlmTurn(turn),
     ).resolves.toBeUndefined();
+  });
+  it('records a lesson scope chosen in "choose slides" as lesson_<kind>', async () => {
+    const { prisma, svc } = service({});
+    await (svc as unknown as { recordLlmTurn: (t: unknown) => Promise<void> }).recordLlmTurn({
+      ...turn,
+      dto: {
+        ...turn.dto,
+        selectionScope: { kind: 'subsection', slideKeys: ['s1-6', 's1-7', 's1-8'] },
+      },
+    });
+    expect(prisma.llmTurn.create.mock.calls[0][0].data.selectionSource).toBe('lesson_subsection');
+  });
+
+  it('maps every scope kind, ignores unknown kinds and empty selections', () => {
+    expect(selectionSourceFor(10, { kind: 'slide' })).toBe('lesson_slide');
+    expect(selectionSourceFor(10, { kind: 'slides' })).toBe('lesson_slides');
+    expect(selectionSourceFor(10, { kind: 'subsections' })).toBe('lesson_subsections');
+    expect(selectionSourceFor(10, { kind: 'so-far' })).toBe('lesson_so_far');
+    expect(selectionSourceFor(10, { kind: 'topic' })).toBe('lesson_topic');
+    expect(selectionSourceFor(10, { kind: 'everything' })).toBe('selection');
+    expect(selectionSourceFor(10, undefined)).toBe('selection');
+    expect(selectionSourceFor(0, { kind: 'topic' })).toBe('none');
   });
 });

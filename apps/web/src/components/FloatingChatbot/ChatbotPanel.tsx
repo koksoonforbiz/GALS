@@ -146,6 +146,13 @@ import { CodeDecompositionView } from './interventions/CodeDecompositionView';
 import { DistributedPracticeView } from './interventions/DistributedPracticeView';
 import { rememberOutput } from '../interactive-lesson/prompt-lab/aiOutputs';
 import { markShown, shownThisSession, usePromptFlags } from '../../lib/capture/learnerPrompts';
+import { LessonScopePicker } from './LessonScopePicker';
+import {
+  buildScope,
+  currentSection,
+  quickPickKeys,
+  type LessonScope,
+} from '../interactive-lesson/lessonScope';
 import type { ChatbotMode, ChatMessage, SaveForReviewInput } from './types';
 import {
   GraduationCap,
@@ -169,6 +176,7 @@ import {
   Code2,
   BookmarkPlus,
   BookmarkCheck,
+  ListChecks,
 } from 'lucide-react';
 
 const STRATEGY_META: Record<
@@ -200,6 +208,23 @@ const STRATEGY_META: Record<
     description: 'Explore why and how through Q&A',
   },
 };
+
+/** Display name of a strategy mode ("practice-testing" → "Practice Testing"). */
+function strategyLabel(mode: ChatbotMode): string {
+  return Object.values(STRATEGY_META).find((m) => m.mode === mode)?.label ?? 'this strategy';
+}
+
+/** Activity-log fields describing a lesson scope (empty for a highlight). */
+function scopeMeta(scope: LessonScope | null): Record<string, unknown> {
+  return scope
+    ? {
+        scopeKind: scope.kind,
+        scopeSlideKeys: scope.slideKeys,
+        scopeSectionIds: scope.sectionIds,
+        scopeTruncated: scope.truncated,
+      }
+    : {};
+}
 
 interface ChatbotPanelProps {
   /**
@@ -255,6 +280,10 @@ export function ChatbotPanel({
     clearSelectedText,
     setCodeContext,
     setActiveCodeQuestion,
+    lessonOutline,
+    currentSlideKey,
+    selectionScope,
+    setScopedSelection,
   } = usePageContext();
   const { track, sessionId, flush: flushActivityLog } = useActivityLog();
 
@@ -337,6 +366,24 @@ export function ChatbotPanel({
     slideContextRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentText]);
+  // Lesson scopes: "this slide" ends when the learner moves to another slide;
+  // hand-picked slides, sub-sections and the topic stay until cleared, or
+  // until the learner opens a different lesson.
+  const prevSlideKeyRef = useRef(currentSlideKey);
+  useEffect(() => {
+    if (prevSlideKeyRef.current === currentSlideKey) return;
+    prevSlideKeyRef.current = currentSlideKey;
+    if (selectionScope?.followsCurrent) clearSelectedText();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentSlideKey]);
+  useEffect(() => {
+    if (selectionScope && selectionScope.itemId !== lessonOutline?.itemId) clearSelectedText();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessonOutline?.itemId, selectionScope?.itemId]);
+  /** Open "Choose slides" for a question ('ask') or before starting a strategy. */
+  const [scopePicker, setScopePicker] = useState<
+    { purpose: 'ask' } | { purpose: 'strategy'; strategy: ChatbotMode } | null
+  >(null);
   const [isSending, setIsSending] = useState(false);
   const [isResolvingVlm, setIsResolvingVlm] = useState(false);
   const [isCheckingStepwiseCourse, setIsCheckingStepwiseCourse] = useState(false);
@@ -459,6 +506,7 @@ export function ChatbotPanel({
         selectionLength: selectedText?.length ?? 0,
         contentTitle: contentTitle ?? null,
         pageType,
+        ...scopeMeta(selectionScope),
       },
     });
     // Push immediately so the teacher's conversation/text-mining view sees
@@ -506,6 +554,12 @@ export function ChatbotPanel({
         contentId: contentId || undefined,
         contentTitle: contentTitle || undefined,
         selectedText: effectiveSelectedText || undefined,
+        // Which lesson slides the selection was built from (llm_turns
+        // selection_source); absent for a highlight.
+        selectionScope:
+          selectionScope && effectiveSelectedText === selectedText
+            ? { kind: selectionScope.kind, slideKeys: selectionScope.slideKeys }
+            : undefined,
         // The slide or page on screen: grounds the reply when nothing is
         // selected (interactive lessons have no PDF).
         pageText: contentText ? stripMdxToPlainText(contentText).slice(0, 12_000) : undefined,
@@ -579,6 +633,7 @@ export function ChatbotPanel({
         strategy: type,
         hasSelection: Boolean(selectedText && selectedText.length >= 20),
         selectionLength: selectedText?.length ?? 0,
+        ...scopeMeta(selectionScope),
       },
     });
 
@@ -697,6 +752,49 @@ export function ChatbotPanel({
       setMode(pendingStrategy);
       setPendingStrategy(null);
     }, 50);
+  };
+
+  /**
+   * Make a set of lesson slides the assistant's context, then either focus
+   * the question box or start the chosen strategy on them.
+   */
+  const adoptScope = (
+    keys: string[],
+    opts: {
+      via: 'quick' | 'picker';
+      followsCurrent?: boolean;
+      strategy?: ChatbotMode | null;
+    },
+  ): boolean => {
+    if (!lessonOutline) return false;
+    const built = buildScope(lessonOutline, keys, currentSlideKey, {
+      followsCurrent: opts.followsCurrent,
+    });
+    if (!built) return false;
+    setScopedSelection(built.scope, built.text);
+    onClearAllHighlights?.();
+    track('TEXT_SELECTED', {
+      courseId: courseId ?? undefined,
+      moduleItemId: contentId ?? undefined,
+      metadata: {
+        source: 'lesson_scope',
+        chars: built.text.length,
+        via: opts.via,
+        purpose: opts.strategy ? 'strategy' : 'ask',
+        ...(opts.strategy ? { strategy: opts.strategy } : {}),
+        ...scopeMeta(built.scope),
+      },
+    });
+    setScopePicker(null);
+    if (opts.strategy) {
+      const strategy = opts.strategy;
+      setPendingStrategy(null);
+      // Same hand-off as "use entire page": let the selection land first.
+      setTimeout(() => setMode(strategy), 50);
+    } else {
+      window.setTimeout(() => chatInputRef.current?.focus(), 0);
+    }
+    return true;
   };
 
   const handleDismissPrompt = () => {
@@ -892,7 +990,7 @@ export function ChatbotPanel({
 
   // ─── Chat Mode ──────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="relative flex flex-col h-full bg-white">
       <PanelHeader
         onMinimize={onMinimize}
         onToggleMaximize={onToggleMaximize}
@@ -902,8 +1000,70 @@ export function ChatbotPanel({
         isReviewTab={false}
       />
 
+      {scopePicker && lessonOutline && (
+        <LessonScopePicker
+          outline={lessonOutline}
+          currentKey={currentSlideKey}
+          initialKeys={
+            selectionScope?.itemId === lessonOutline.itemId
+              ? selectionScope.slideKeys
+              : quickPickKeys(lessonOutline, 'slide', currentSlideKey)
+          }
+          actionLabel={
+            scopePicker.purpose === 'strategy'
+              ? `Start ${strategyLabel(scopePicker.strategy)}`
+              : 'Ask about these slides'
+          }
+          onCancel={() => setScopePicker(null)}
+          onApply={(keys) =>
+            adoptScope(keys, {
+              via: 'picker',
+              strategy: scopePicker.purpose === 'strategy' ? scopePicker.strategy : null,
+            })
+          }
+        />
+      )}
+
+      {/* Lesson scope banner: which slides the assistant is working on */}
+      {selectedText && selectionScope && (
+        <div
+          className="px-3 py-1.5 border-b border-blue-200 bg-blue-50 flex items-center gap-2 text-xs"
+          data-testid="scope-banner"
+        >
+          <span className="text-blue-800 truncate flex-1 inline-flex items-center gap-1 min-w-0">
+            <Layers size={14} className="shrink-0" />
+            <span className="truncate">
+              {selectionScope.label}
+              {selectionScope.slideKeys.length > 1 && selectionScope.kind !== 'slides'
+                ? ` (${selectionScope.slideKeys.length} slides)`
+                : ''}
+            </span>
+          </span>
+          {selectionScope.truncated && (
+            <span
+              className="text-[10px] text-amber-700 whitespace-nowrap"
+              title="Only the first part of the text is used"
+            >
+              shortened
+            </span>
+          )}
+          <button
+            onClick={() => setScopePicker({ purpose: 'ask' })}
+            className="text-blue-600 hover:text-blue-800 whitespace-nowrap"
+          >
+            Change
+          </button>
+          <button
+            onClick={() => clearSelectedText()}
+            className="text-gray-400 hover:text-gray-600 whitespace-nowrap"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
       {/* Selected text banner */}
-      {selectedText && (
+      {selectedText && !selectionScope && (
         <div className="px-3 py-1.5 border-b border-yellow-200 bg-yellow-50 flex items-center gap-2 text-xs">
           <span className="text-gray-600 truncate flex-1 inline-flex items-center gap-1">
             <TextSelect size={14} className="shrink-0" />
@@ -1066,14 +1226,63 @@ export function ChatbotPanel({
       {pendingStrategy && (
         <div className="px-3 py-2.5 border-t border-blue-200 bg-blue-50">
           <div className="text-xs font-medium text-blue-800 mb-2">
-            How would you like to apply {STRATEGY_META[pendingStrategy]?.label || 'this strategy'}?
+            How would you like to apply {strategyLabel(pendingStrategy)}?
           </div>
           <div className="flex flex-col gap-1.5">
+            {/* Interactive lesson: choose how much of the topic to cover. */}
+            {lessonOutline && (
+              <>
+                {quickPickKeys(lessonOutline, 'slide', currentSlideKey).length > 0 && (
+                  <ScopeOption
+                    icon={<TextSelect size={14} />}
+                    title="This slide"
+                    hint="Only the slide on screen"
+                    onClick={() =>
+                      adoptScope(quickPickKeys(lessonOutline, 'slide', currentSlideKey), {
+                        via: 'quick',
+                        strategy: pendingStrategy,
+                      })
+                    }
+                  />
+                )}
+                {currentSection(lessonOutline, currentSlideKey) &&
+                  quickPickKeys(lessonOutline, 'subsection', currentSlideKey).length > 1 && (
+                    <ScopeOption
+                      icon={<Layers size={14} />}
+                      title="This sub-section"
+                      hint={currentSection(lessonOutline, currentSlideKey)!.title}
+                      onClick={() =>
+                        adoptScope(quickPickKeys(lessonOutline, 'subsection', currentSlideKey), {
+                          via: 'quick',
+                          strategy: pendingStrategy,
+                        })
+                      }
+                    />
+                  )}
+                <ScopeOption
+                  icon={<BookOpen size={14} />}
+                  title="Whole topic"
+                  hint={lessonOutline.topicTitle}
+                  onClick={() =>
+                    adoptScope(quickPickKeys(lessonOutline, 'topic', currentSlideKey), {
+                      via: 'quick',
+                      strategy: pendingStrategy,
+                    })
+                  }
+                />
+                <ScopeOption
+                  icon={<ListChecks size={14} />}
+                  title="Choose slides…"
+                  hint="Pick slides or sub-sections"
+                  onClick={() => setScopePicker({ purpose: 'strategy', strategy: pendingStrategy })}
+                />
+              </>
+            )}
             {/* Show "use entire page" whenever we're on a lesson — for
                 PAGE-type items the handler extracts text from contentText,
                 for PDF-type items it clears selection and lets the backend
                 find the matching source PDF via contentId. */}
-            {(contentText || contentId) && (
+            {!lessonOutline && (contentText || contentId) && (
               <button
                 onClick={handleUseEntirePage}
                 className="w-full text-left text-xs px-3 py-2 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 transition-colors flex items-center gap-2"
@@ -1222,20 +1431,48 @@ export function ChatbotPanel({
       <div className="px-3 py-2 border-t border-gray-200">
         {/* Ask about the slide on screen: puts its text in the question
             context (the yellow bar above), like a manual selection. */}
-        {!selectedText && contentText && stripMdxToPlainText(contentText).trim().length >= 20 && (
-          <button
-            type="button"
-            onClick={() => {
-              const slideText = stripMdxToPlainText(contentText);
-              setSelectedText(slideText);
-              slideContextRef.current = slideText;
-              chatInputRef.current?.focus();
-            }}
-            className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
-          >
-            <TextSelect size={12} /> Ask about this slide
-          </button>
+        {!selectedText && lessonOutline && (
+          <div className="mb-1.5 flex flex-wrap gap-1.5">
+            {quickPickKeys(lessonOutline, 'slide', currentSlideKey).length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  adoptScope(quickPickKeys(lessonOutline, 'slide', currentSlideKey), {
+                    via: 'quick',
+                    followsCurrent: true,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+              >
+                <TextSelect size={12} /> Ask about this slide
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setScopePicker({ purpose: 'ask' })}
+              className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
+            >
+              <ListChecks size={12} /> Choose slides…
+            </button>
+          </div>
         )}
+        {!selectedText &&
+          !lessonOutline &&
+          contentText &&
+          stripMdxToPlainText(contentText).trim().length >= 20 && (
+            <button
+              type="button"
+              onClick={() => {
+                const slideText = stripMdxToPlainText(contentText);
+                setSelectedText(slideText);
+                slideContextRef.current = slideText;
+                chatInputRef.current?.focus();
+              }}
+              className="mb-1.5 inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+            >
+              <TextSelect size={12} /> Ask about this slide
+            </button>
+          )}
         {intentionOpen && (
           <div className="mb-1.5" data-testid="prompt-intention_tag">
             <div className="mb-1 text-[11px] text-gray-600">What do you need right now?</div>
@@ -1375,6 +1612,33 @@ function PanelHeader({
         )}
       </div>
     </div>
+  );
+}
+
+/** One choice in the "How would you like to apply …?" prompt. */
+function ScopeOption({
+  icon,
+  title,
+  hint,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  hint: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full text-left text-xs px-3 py-2 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-100 transition-colors flex items-center gap-2"
+    >
+      <span className="shrink-0">{icon}</span>
+      <div className="min-w-0">
+        <div className="font-medium">{title}</div>
+        <div className="text-[10px] text-blue-500 truncate">{hint}</div>
+      </div>
+    </button>
   );
 }
 

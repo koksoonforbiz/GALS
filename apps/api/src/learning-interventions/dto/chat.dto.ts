@@ -3,6 +3,20 @@ export interface ChatMessageDto {
   content: string;
 }
 
+export const LESSON_SCOPE_KINDS = [
+  'slide',
+  'slides',
+  'subsection',
+  'subsections',
+  'so-far',
+  'topic',
+] as const;
+
+export interface LessonSelectionScopeDto {
+  kind: (typeof LESSON_SCOPE_KINDS)[number];
+  slideKeys?: string[];
+}
+
 export interface ChatRequestDto {
   message: string;
   /**
@@ -15,6 +29,13 @@ export interface ChatRequestDto {
   pageType?: string;
   contentTitle?: string;
   selectedText?: string;
+  /**
+   * Set when `selectedText` was built from interactive-lesson slides in the
+   * assistant's "choose slides" picker rather than highlighted: which kind of
+   * scope (one slide, several, sub-sections, slides so far, the whole topic)
+   * and the slide keys. Recorded in llm_turns.selection_source.
+   */
+  selectionScope?: LessonSelectionScopeDto;
   /**
    * Id of the module item the student is currently on. Lets the backend
    * find a matching teacher source PDF for standard-mode courses and

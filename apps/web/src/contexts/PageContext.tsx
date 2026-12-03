@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import type { CodeContext } from '../lib/pyodideRunner';
+import type { LessonOutline, LessonScope } from '../components/interactive-lesson/lessonScope';
 
 export type PageType = 'lesson' | 'quiz' | 'reading' | 'dashboard' | 'review-tab' | 'other';
 
@@ -73,6 +74,19 @@ interface PageContextType {
    * entirety of the "Load into Playground" action.
    */
   pendingPlaygroundLoad: PlaygroundLoadRequest | null;
+  /**
+   * Interactive lesson on screen: its slides grouped into sub-sections, for
+   * the assistant's "choose slides" picker. Null on every other page.
+   */
+  lessonOutline: LessonOutline | null;
+  /** Key of the lesson slide on screen (interactive lessons only). */
+  currentSlideKey: string | null;
+  /**
+   * Set when `selectedText` was built from lesson slides (one slide, several,
+   * sub-sections or the whole topic) rather than a highlight. Cleared by any
+   * other change to `selectedText`.
+   */
+  selectionScope: LessonScope | null;
   setPageContext: (
     ctx: Partial<
       Pick<
@@ -83,6 +97,10 @@ interface PageContextType {
   ) => void;
   setSelectedText: (text: string | null) => void;
   clearSelectedText: () => void;
+  /** Adopt a set of lesson slides as the assistant's context. */
+  setScopedSelection: (scope: LessonScope, text: string) => void;
+  setLessonOutline: (outline: LessonOutline | null) => void;
+  setCurrentSlideKey: (key: string | null) => void;
   setCodeContext: (ctx: CodeContext | null) => void;
   setActiveCodeQuestion: (q: ActiveCodeQuestion | null) => void;
   setCodePlaygroundCollapsed: (collapsed: boolean) => void;
@@ -121,6 +139,9 @@ export function PageContextProvider({ children }: { children: ReactNode }) {
   const [pdfNumPages, setPdfNumPagesState] = useState<number | null>(null);
   const [pdfCurrentPage, setPdfCurrentPage] = useState<number | null>(null);
   const [pdfCurrentPageText, setPdfCurrentPageTextState] = useState<string | null>(null);
+  const [lessonOutline, setLessonOutlineState] = useState<LessonOutline | null>(null);
+  const [currentSlideKey, setCurrentSlideKeyState] = useState<string | null>(null);
+  const [selectionScope, setSelectionScope] = useState<LessonScope | null>(null);
 
   const setPageContext = useCallback(
     (
@@ -148,10 +169,25 @@ export function PageContextProvider({ children }: { children: ReactNode }) {
 
   const setSelectedText = useCallback((text: string | null) => {
     setSelectedTextState(text);
+    setSelectionScope(null);
   }, []);
 
   const clearSelectedText = useCallback(() => {
     setSelectedTextState(null);
+    setSelectionScope(null);
+  }, []);
+
+  const setScopedSelection = useCallback((scope: LessonScope, text: string) => {
+    setSelectedTextState(text);
+    setSelectionScope(scope);
+  }, []);
+
+  const setLessonOutline = useCallback((outline: LessonOutline | null) => {
+    setLessonOutlineState(outline);
+  }, []);
+
+  const setCurrentSlideKey = useCallback((key: string | null) => {
+    setCurrentSlideKeyState(key);
   }, []);
 
   const setCodeContext = useCallback((ctx: CodeContext | null) => {
@@ -211,6 +247,7 @@ export function PageContextProvider({ children }: { children: ReactNode }) {
       if (!startEl.closest('[data-selectable="true"]')) return;
 
       setSelectedTextState(text);
+      setSelectionScope(null);
     };
     document.addEventListener('mouseup', handleMouseUp);
     return () => document.removeEventListener('mouseup', handleMouseUp);
@@ -233,9 +270,15 @@ export function PageContextProvider({ children }: { children: ReactNode }) {
         activeCodeQuestion,
         codePlaygroundCollapsed,
         pendingPlaygroundLoad,
+        lessonOutline,
+        currentSlideKey,
+        selectionScope,
         setPageContext,
         setSelectedText,
         clearSelectedText,
+        setScopedSelection,
+        setLessonOutline,
+        setCurrentSlideKey,
         setCodeContext,
         setActiveCodeQuestion,
         setCodePlaygroundCollapsed,

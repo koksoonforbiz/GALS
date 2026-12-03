@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LessonSlide } from '@ats/shared';
+import type { LessonDocument, LessonSlide } from '@ats/shared';
+import { slideLabel } from './lessonScope';
 import { api } from '../../lib/api';
 import { useActivityLog } from '../../lib/activity-log';
 import { ConsentPanel, NudgeCard, type ConsentChoice, type Nudge } from './governance';
@@ -33,6 +34,8 @@ export interface InteractiveLessonProps {
   courseId?: string;
   moduleId?: string;
   onSlideChange?: (slide: LessonSlide, index: number) => void;
+  /** The lesson document, once loaded (feeds the assistant's slide picker). */
+  onLessonLoaded?: (lesson: LessonDocument) => void;
   /** Open this slide (from the Notes tab); a new nonce repeats the request. */
   jumpTo?: { slideKey: string; nonce: number } | null;
 }
@@ -49,11 +52,7 @@ function loadPosition(itemId: string): number {
 }
 
 export function slideTitle(s: LessonSlide, i: number): string {
-  const label =
-    s.t === 'title'
-      ? 'Title'
-      : (s.heading ?? s.box ?? s.t.charAt(0).toUpperCase() + s.t.slice(1)).replace(/<[^>]+>/g, '');
-  return `${i + 1}. ${label}`;
+  return `${i + 1}. ${slideLabel(s)}`;
 }
 
 /** Moments after which the server may have a nudge (starter rules M16/M24/M28/M31). */
@@ -74,6 +73,7 @@ export function InteractiveLesson({
   courseId,
   moduleId,
   onSlideChange,
+  onLessonLoaded,
   jumpTo,
 }: InteractiveLessonProps) {
   const {
@@ -151,6 +151,11 @@ export function InteractiveLesson({
   useEffect(() => {
     setIndex(loadPosition(itemId));
   }, [itemId]);
+
+  useEffect(() => {
+    if (lesson) onLessonLoaded?.(lesson);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson]);
 
   // First visit: show the notice until the learner has made a decision.
   useEffect(() => {

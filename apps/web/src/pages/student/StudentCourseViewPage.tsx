@@ -13,6 +13,7 @@ import { InteractiveLesson, slidePlainText } from '../../components/interactive-
 import { CourseGateChecklist, LockedBadge } from '../../components/student/CourseGateChecklist';
 import type { LessonSlide, StudentGateStep, StudyNote } from '@ats/shared';
 import { slideTitle } from '../../components/interactive-lesson/InteractiveLesson';
+import { buildLessonOutline } from '../../components/interactive-lesson/lessonScope';
 import { NotesProvider, useNotes, type NotesLocation } from '../../lib/notes/NotesContext';
 import { PageAnnotator } from '../../lib/notes/PageAnnotator';
 
@@ -192,6 +193,8 @@ function CourseView() {
     setSelectedText,
     clearSelectedText,
     codePlaygroundCollapsed,
+    setLessonOutline,
+    setCurrentSlideKey,
   } = usePageContext();
   const { track, sessionId } = useActivityLog();
   const [course, setCourse] = useState<Course | null>(null);
@@ -594,6 +597,26 @@ function CourseView() {
     };
   }, [selectedItemId, course?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The assistant's slide picker only exists on an interactive lesson: drop
+  // the outline when another kind of item (or none) is open, and on leaving.
+  const selectedIsLesson = Boolean(
+    course?.modules.flatMap((m) => m.items).find((i) => i.id === selectedItemId)?.type ===
+    'INTERACTIVE_LESSON',
+  );
+  useEffect(() => {
+    if (!selectedIsLesson) {
+      setLessonOutline(null);
+      setCurrentSlideKey(null);
+    }
+  }, [selectedIsLesson, selectedItemId, setLessonOutline, setCurrentSlideKey]);
+  useEffect(
+    () => () => {
+      setLessonOutline(null);
+      setCurrentSlideKey(null);
+    },
+    [setLessonOutline, setCurrentSlideKey],
+  );
+
   // Update page context when course or selected item changes
   useEffect(() => {
     if (course && selectedItemId) {
@@ -965,8 +988,12 @@ function CourseView() {
                     jumpTo={jump}
                     onSlideChange={(slide, index) => {
                       setPageContext({ contentText: slidePlainText(slide) || null });
+                      setCurrentSlideKey(slide.key);
                       if (lessonItemId) setCurrentSlide({ itemId: lessonItemId, slide, index });
                     }}
+                    onLessonLoaded={(lesson) =>
+                      setLessonOutline(buildLessonOutline(selectedItem.id, lesson))
+                    }
                   />
                 </div>
               ) : selectedItem.type === 'PAGE' ? (
