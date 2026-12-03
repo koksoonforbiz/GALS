@@ -179,6 +179,23 @@ export default function ChatPanel({
     if (atBottom.current) markRead();
   };
 
+  // Copies from the chat carry a GALS marker (paste sources, Prompt 8).
+  const markChatCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    try {
+      const marker = JSON.stringify({ kind: 'chat', groupId });
+      const box = document.createElement('div');
+      box.appendChild(sel.getRangeAt(0).cloneContents());
+      e.clipboardData.setData('text/plain', sel.toString());
+      e.clipboardData.setData('text/html', `<!--gals-source:${marker}-->${box.innerHTML}`);
+      e.clipboardData.setData('application/x-gals-source', marker);
+      e.preventDefault();
+    } catch {
+      // fall back to the normal copy
+    }
+  };
+
   // ─── Composing ───────────────────────────────────────
 
   const onTextChange = (v: string, caret: number) => {
@@ -365,6 +382,7 @@ export default function ChatPanel({
       <div
         ref={listRef}
         onScroll={onScroll}
+        onCopy={markChatCopy}
         className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 py-2"
         data-testid="collab-chat-list"
       >

@@ -12,6 +12,8 @@ import { CollabCommentsService } from './collab-comments.service';
 import { CollabRealtimeService } from './collab-realtime.service';
 import { CollabAiController } from './collab-ai.controller';
 import { CollabAiService } from './collab-ai.service';
+import { CollabPasteController } from './collab-paste.controller';
+import { CollabPasteService } from './collab-paste.service';
 import { CollabAdminService } from './collab-admin.service';
 import { CollabFlagsService } from './collab-flags.service';
 import { CollabHomeService } from './collab-home.service';
@@ -34,6 +36,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabDocsController,
     CollabChatController,
     CollabAiController,
+    CollabPasteController,
   ],
   providers: [
     CollabConfigService,
@@ -48,6 +51,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabAttachmentsService,
     CollabCommentsService,
     CollabAiService,
+    CollabPasteService,
     CollabEnabledGuard,
     CollabAccessGuard,
     CollabStaffGuard,

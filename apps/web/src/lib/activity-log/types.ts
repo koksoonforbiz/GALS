@@ -152,7 +152,9 @@ export type ActivityAction =
   | 'COLLAB_AI_REPLY_RECEIVED'
   | 'COLLAB_AI_INSERTED'
   | 'COLLAB_AI_SHARED'
-  | 'COLLAB_AI_PASTE_MATCHED';
+  | 'COLLAB_AI_PASTE_MATCHED'
+  | 'COLLAB_PASTE_WITH_SOURCE'
+  | 'COLLAB_SOURCE_ADDED';
 
 export interface ActivityEvent {
   action: ActivityAction;

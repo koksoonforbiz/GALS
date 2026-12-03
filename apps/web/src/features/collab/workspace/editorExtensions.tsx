@@ -294,3 +294,206 @@ export function positionAnchor(state: EditorState, pos: number): string | null {
     return null;
   }
 }
+
+/**
+ * Anchor for a position. 'right' attaches to the character after it (the
+ * start of a pasted or commented range), 'left' to the one before it (the end).
+ */
+export function anchorAt(state: EditorState, pos: number, side: 'left' | 'right'): string | null {
+  const ys = ySyncPluginKey.getState(state);
+  if (!ys?.binding || ys.snapshot) return null;
+  try {
+    const left = absolutePositionToRelativePosition(pos, ys.type, ys.binding.mapping);
+    if (side === 'left') return toB64(Y.encodeRelativePosition(left));
+    const abs = Y.createAbsolutePositionFromRelativePosition(left, ys.doc);
+    const rel =
+      abs && abs.type instanceof Y.XmlText
+        ? Y.createRelativePositionFromTypeIndex(abs.type, abs.index, 0)
+        : left;
+    return toB64(Y.encodeRelativePosition(rel));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reports the range a local paste inserted (Prompt 8). ProseMirror marks paste
+ * transactions with the "paste" meta; the callback runs after the transaction,
+ * so the paste itself is never held up.
+ */
+export const PasteCapture = Extension.create<{
+  onRange: { current: ((from: number, to: number, state: EditorState) => void) | null };
+}>({
+  name: 'collabPasteCapture',
+  addOptions() {
+    return { onRange: { current: null } };
+  },
+  addProseMirrorPlugins() {
+    const ref = this.options.onRange;
+    return [
+      new Plugin({
+        key: new PluginKey('collabPasteCapture'),
+        appendTransaction(transactions, _old, state) {
+          if (!transactions.some((t) => t.getMeta('paste') || t.getMeta('uiEvent') === 'paste'))
+            return null;
+          const ranges = insertedRanges(transactions);
+          if (!ranges.length || !ref.current) return null;
+          const from = Math.min(...ranges.map((r) => r[0]));
+          const to = Math.max(...ranges.map((r) => r[1]));
+          const cb = ref.current;
+          window.setTimeout(() => cb(from, to, state), 0);
+          return null;
+        },
+      }),
+    ];
+  },
+});
+
+export interface PasteChipData {
+  id: string;
+  userId: string;
+  author: string;
+  method: string;
+  sourceUrl: string | null;
+  sourceDomain: string | null;
+  sourceTitle: string | null;
+  confidence: number;
+  internalRef: string | null;
+  startRel: string | null;
+  endRel: string | null;
+}
+
+/** What a source chip says. */
+export function chipLabel(
+  p: PasteChipData,
+  meId: string,
+): { text: string; url: string | null; addable: boolean } {
+  const mine = p.userId === meId;
+  if (p.method === 'own_ai') {
+    return {
+      text: mine ? 'From my AI assistant' : `From ${p.author}'s AI assistant`,
+      url: null,
+      addable: false,
+    };
+  }
+  if (p.method === 'internal') {
+    return {
+      text:
+        p.internalRef === 'chat'
+          ? 'Pasted from the group chat'
+          : `Pasted from "${p.sourceTitle ?? 'another document'}"`,
+      url: null,
+      addable: false,
+    };
+  }
+  if (p.sourceDomain) {
+    const url = p.sourceUrl ?? `https://${p.sourceDomain}`;
+    const likely = p.method === 'html_hint' && p.confidence < 0.6 ? ' (likely)' : '';
+    return { text: `Pasted from ${p.sourceDomain}${likely}`, url, addable: false };
+  }
+  if (p.method === 'manual' && p.sourceTitle)
+    return { text: `Source: ${p.sourceTitle}`, url: null, addable: false };
+  return { text: 'Source unknown', url: null, addable: mine };
+}
+
+function decodeRel(b64: string) {
+  return Y.decodeRelativePosition(fromB64(b64));
+}
+
+/** Range of a paste in the current document, or null once its text is gone. */
+export function pasteRange(state: EditorState, p: Pick<PasteChipData, 'startRel' | 'endRel'>) {
+  if (!p.startRel || !p.endRel) return null;
+  const ys = ySyncPluginKey.getState(state);
+  if (!ys?.binding || ys.snapshot) return null;
+  try {
+    const from = relativePositionToAbsolutePosition(
+      ys.doc,
+      ys.type,
+      decodeRel(p.startRel),
+      ys.binding.mapping,
+    );
+    const to = relativePositionToAbsolutePosition(
+      ys.doc,
+      ys.type,
+      decodeRel(p.endRel),
+      ys.binding.mapping,
+    );
+    if (from === null || to === null || to <= from) return null;
+    return { from, to };
+  } catch {
+    return null;
+  }
+}
+
+export const pastesKey = new PluginKey<{
+  pastes: PasteChipData[];
+  meId: string;
+  onAddSource: ((pasteId: string) => void) | null;
+}>('collabPastes');
+
+/** A small source chip under each pasted block (Prompt 8). */
+export const PasteChips = Extension.create({
+  name: 'collabPasteChips',
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: pastesKey,
+        state: {
+          init: () => ({
+            pastes: [] as PasteChipData[],
+            meId: '',
+            onAddSource: null as ((id: string) => void) | null,
+          }),
+          apply: (tr, value) => (tr.getMeta(pastesKey) as typeof value | undefined) ?? value,
+        },
+        props: {
+          decorations(state) {
+            const s = pastesKey.getState(state);
+            if (!s?.pastes.length) return null;
+            const decos: Decoration[] = [];
+            for (const p of s.pastes) {
+              const r = pasteRange(state, p);
+              if (!r) continue;
+              const $end = state.doc.resolve(r.to);
+              const at = $end.depth >= 1 ? $end.after(1) : r.to;
+              const label = chipLabel(p, s.meId);
+              const onAdd = s.onAddSource;
+              decos.push(
+                Decoration.widget(
+                  at,
+                  () => {
+                    const dom = document.createElement('div');
+                    dom.contentEditable = 'false';
+                    dom.className = 'collab-paste-chip';
+                    dom.setAttribute('data-testid', 'collab-paste-chip');
+                    dom.setAttribute('data-paste-id', p.id);
+                    dom.setAttribute('data-method', p.method);
+                    const text = document.createElement(label.url ? 'a' : 'span');
+                    text.textContent = label.text;
+                    if (label.url && text instanceof HTMLAnchorElement) {
+                      text.href = label.url;
+                      text.target = '_blank';
+                      text.rel = 'noopener noreferrer';
+                    }
+                    dom.appendChild(text);
+                    if (label.addable && onAdd) {
+                      const btn = document.createElement('button');
+                      btn.type = 'button';
+                      btn.textContent = 'Add source';
+                      btn.addEventListener('mousedown', (e) => e.preventDefault());
+                      btn.addEventListener('click', () => onAdd(p.id));
+                      dom.appendChild(btn);
+                    }
+                    return dom;
+                  },
+                  { side: 1, key: `${p.id}:${label.text}:${label.addable}`, ignoreSelection: true },
+                ),
+              );
+            }
+            return DecorationSet.create(state.doc, decos);
+          },
+        },
+      }),
+    ];
+  },
+});

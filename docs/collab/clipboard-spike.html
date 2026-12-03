@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clipboard spike</title>
+    <!--
+      Collaborative project course, Prompt 8 spike (docs/collab/CLIPBOARD_FINDINGS.md).
+      Open this file directly in each browser (File > Open, or drag it into a
+      tab). Copy something from another site, click the box, paste. The page
+      lists every clipboard type the browser hands to a web page and its
+      content. Nothing is sent anywhere: there is no network code here.
+    -->
+    <style>
+      body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; max-width: 980px; color: #111; }
+      #box { min-height: 90px; border: 2px dashed #888; padding: 10px; border-radius: 6px; }
+      #box:focus { outline: 2px solid #2563eb; }
+      table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+      td, th { border: 1px solid #ccc; padding: 6px; vertical-align: top; text-align: left; }
+      pre { white-space: pre-wrap; word-break: break-all; margin: 0; max-height: 260px; overflow: auto; font-size: 12px; }
+      .hit { background: #dcfce7; } .miss { background: #fee2e2; }
+      button { margin-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <h1>Clipboard spike</h1>
+    <p>Browser: <strong id="ua"></strong></p>
+    <p>Copy text from another page, click in the box, then paste (Ctrl+V or Cmd+V).</p>
+    <div id="box" contenteditable="true" aria-label="Paste here"></div>
+    <div id="summary"></div>
+    <table id="out" hidden>
+      <thead><tr><th>Type</th><th>Length</th><th>Content (first 4,000 characters)</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <button id="copy" hidden>Copy this result as text (for the findings table)</button>
+    <script>
+      const ua = navigator.userAgent;
+      document.getElementById('ua').textContent = ua;
+      let lastReport = '';
+      function findSource(html) {
+        const found = [];
+        const header = /SourceURL:\s*(\S+)/i.exec(html);
+        if (header) found.push('SourceURL header: ' + header[1]);
+        const saved = /saved from url=\(\d+\)(\S+?)\s*-->/i.exec(html);
+        if (saved) found.push('"saved from url" comment: ' + saved[1]);
+        const canon = /<link[^>]+rel=["']?canonical[^>]*>/i.exec(html);
+        if (canon) found.push('canonical link: ' + canon[0]);
+        const og = /<meta[^>]+og:url[^>]*>/i.exec(html);
+        if (og) found.push('og:url: ' + og[0]);
+        const links = [...html.matchAll(/<a\b[^>]*href=["']?(https?:\/\/[^"' >]+)/gi)].map((m) => m[1]);
+        if (links.length) found.push(links.length + ' absolute link(s), first: ' + links[0]);
+        const imgs = [...html.matchAll(/<img\b[^>]*src=["']?(https?:\/\/[^"' >]+)/gi)].map((m) => m[1]);
+        if (imgs.length) found.push(imgs.length + ' absolute image(s), first: ' + imgs[0]);
+        return found;
+      }
+      document.getElementById('box').addEventListener('paste', (e) => {
+        e.preventDefault();
+        const dt = e.clipboardData;
+        const types = Array.from(dt.types || []);
+        const tbody = document.querySelector('#out tbody');
+        tbody.innerHTML = '';
+        const lines = ['Browser: ' + ua, 'Types: ' + types.join(', ')];
+        for (const t of types) {
+          let v = '';
+          try { v = t === 'Files' ? Array.from(dt.files).map((f) => f.name + ' (' + f.type + ', ' + f.size + ' B)').join('; ') : dt.getData(t); } catch (err) { v = 'error: ' + err; }
+          const tr = document.createElement('tr');
+          const td1 = document.createElement('td'); td1.textContent = t;
+          const td2 = document.createElement('td'); td2.textContent = String(v.length);
+          const td3 = document.createElement('td'); const pre = document.createElement('pre'); pre.textContent = v.slice(0, 4000); td3.appendChild(pre);
+          tr.append(td1, td2, td3); tbody.appendChild(tr);
+          lines.push('--- ' + t + ' (' + v.length + ' chars)', v.slice(0, 1500));
+        }
+        const html = dt.getData('text/html') || '';
+        const found = findSource(html);
+        const s = document.getElementById('summary');
+        s.className = found.length ? 'hit' : 'miss';
+        s.textContent = found.length ? 'Possible source hints: ' + found.join(' | ') : 'No source address or absolute link reached the page.';
+        lines.splice(2, 0, 'Source hints: ' + (found.join(' | ') || 'none'));
+        lastReport = lines.join('\n');
+        document.getElementById('out').hidden = false;
+        document.getElementById('copy').hidden = false;
+        document.getElementById('box').textContent = dt.getData('text/plain').slice(0, 300);
+      });
+      document.getElementById('copy').addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(lastReport); alert('Copied.'); } catch { prompt('Copy this:', lastReport); }
+      });
+    </script>
+  </body>
+</html>

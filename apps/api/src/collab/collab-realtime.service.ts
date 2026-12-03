@@ -9,7 +9,8 @@ const MAX_PAYLOAD_BYTES = 7500;
 export type RealtimeEvent =
   | { type: 'chat:new' | 'chat:update'; data: unknown; id: string }
   | { type: 'attachments:update'; data?: unknown; id?: string }
-  | { type: 'comments:update'; data: { documentId: string }; id?: string };
+  | { type: 'comments:update'; data: { documentId: string }; id?: string }
+  | { type: 'pastes:update'; data: { documentId?: string }; id?: string };
 
 /**
  * Tells apps/collab that something changed in a group (DESIGN.md D13). The

@@ -134,7 +134,9 @@ test('private assistant: grounded reply, insert, share, paste match, privacy and
   const replyText = (await reply.locator('p').first().textContent()) ?? '';
   await a.locator('.ProseMirror').click();
   await a.keyboard.press('Control+End');
-  const matched = a.waitForResponse((r) => r.url().includes('/ai/paste-match'));
+  const matched = a.waitForResponse(
+    (r) => r.url().includes('/pastes') && r.request().method() === 'POST',
+  );
   await a.locator('.ProseMirror').evaluate((el, text) => {
     const dt = new DataTransfer();
     dt.setData('text/plain', text);
@@ -142,33 +144,40 @@ test('private assistant: grounded reply, insert, share, paste match, privacy and
       new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
     );
   }, replyText);
-  expect(await (await matched).json()).toMatchObject({ matched: true });
+  expect((await (await matched).json()).paste).toMatchObject({ method: 'own_ai' });
+  await expect(
+    a
+      .locator('.ProseMirror')
+      .getByTestId('collab-paste-chip')
+      .filter({ hasText: 'From my AI assistant' }),
+  ).toBeVisible({ timeout: 15_000 });
 
   // Staff door: the teacher reads the conversation and sets the cap.
   const t = await signIn(browser, STAFF_URL, '/login', 'demo.collab.teacher');
   await t.goto(`${STAFF_URL}/teacher/collab/${courseId}/groups/${groupId}`);
   await t.getByRole('tab', { name: 'My AI assistant' }).click();
   const staff = t.getByTestId('collab-ai-staff');
-  await staff
-    .getByLabel('Member')
-    .selectOption({
-      label:
-        (await staff
-          .getByLabel('Member')
-          .locator('option', { hasText: 'Demo Student 01' })
-          .textContent()) ?? '',
-    });
+  await staff.getByLabel('Member').selectOption({
+    label:
+      (await staff
+        .getByLabel('Member')
+        .locator('option', { hasText: 'Demo Student 01' })
+        .textContent()) ?? '',
+  });
   await expect(staff).toContainText(`revenue show? ${stamp}`, { timeout: 15_000 });
   await t.goto(`${STAFF_URL}/teacher/courses/${courseId}`);
   await t.getByRole('button', { name: 'Collaborative project' }).click();
   const capBox = t.getByTestId('collab-ai-cap-setting');
-  await capBox.getByLabel('AI questions per student per day').fill('900');
+  const cap = String(800 + (stamp % 100));
+  await capBox.getByLabel('AI questions per student per day').fill(cap);
   await capBox.getByRole('button', { name: 'Save' }).click();
   await a.reload();
   await a.getByRole('tab', { name: 'My AI assistant' }).click();
-  await expect(a.getByTestId('collab-ai-cap')).toContainText('of 900 questions left today', {
+  await expect(a.getByTestId('collab-ai-cap')).toContainText(`of ${cap} questions left today`, {
     timeout: 15_000,
   });
   await capBox.getByLabel('AI questions per student per day').fill('');
   await capBox.getByRole('button', { name: 'Save' }).click();
+  // Saved: the field now matches the stored value, so Save is disabled again.
+  await expect(capBox.getByRole('button', { name: 'Save' })).toBeDisabled({ timeout: 10_000 });
 });

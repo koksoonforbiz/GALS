@@ -10,6 +10,10 @@ import { downloadSubmission } from './submissionDownload';
 import ChatPanel from './ChatPanel';
 import AiPanel, { AiStaffView } from './AiPanel';
 import CommentsPanel from './CommentsPanel';
+import SourcesPanel, { AddSourceDialog } from './SourcesPanel';
+import type { PastePayload } from './DocEditor';
+import type { PasteChipData } from './editorExtensions';
+import { useRealtimeEvent } from './realtime';
 import { useGroupRealtime } from './realtime';
 import type { Attachment, StaffCollabActions } from './chatModel';
 
@@ -111,6 +115,8 @@ export default function CollabWorkspace({
   const [viewingPinned, setViewingPinned] = useState<Attachment | null>(null);
   const [panelNote, setPanelNote] = useState<string | null>(null);
   const [opened, setOpened] = useState<Array<{ id: string; title: string }>>([]);
+  const [pastes, setPastes] = useState<PasteChipData[]>([]);
+  const [addSourceFor, setAddSourceFor] = useState<string | null>(null);
   const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
 
   const load = useCallback(async () => {
@@ -159,33 +165,71 @@ export default function CollabWorkspace({
     setRightTab('comments');
   }, []);
 
-  // Pasted text that matches one of this student's AI replies is recorded on the server.
-  const onPasteText = useCallback(
-    (text: string, positionRel: string | null) => {
+  // Paste sources (Prompt 8): the server works out where each paste came from.
+  const loadPastes = useCallback(async () => {
+    if (!active) return setPastes([]);
+    try {
+      const r = await api.get<{ pastes: PasteChipData[] }>(`/collab/documents/${active}/pastes`);
+      setPastes(r.pastes);
+    } catch {
+      // chips are a convenience; the document works without them
+    }
+  }, [active]);
+  useEffect(() => {
+    void loadPastes();
+  }, [loadPastes, rt.epoch]);
+  useRealtimeEvent<{ data?: { documentId?: string } }>(rt.socket, 'pastes:update', (e) => {
+    if (!e.data?.documentId || e.data.documentId === active) void loadPastes();
+  });
+  useEffect(() => {
+    if (!editorApi || editorApi.documentId !== active || !user) return;
+    editorApi.setPastes(pastes, user.id, (id) => setAddSourceFor(id));
+  }, [editorApi, pastes, active, user]);
+
+  const onPaste = useCallback(
+    (p: PastePayload) => {
       if (!active || ws?.access !== 'write') return;
       void api
-        .post<{ matched: boolean; aiMessageId?: string; llmTurnId?: string; similarity?: number }>(
-          `/collab/groups/${groupId}/ai/paste-match`,
-          {
-            documentId: active,
-            text: text.slice(0, 50_000),
-            positionRel: positionRel ?? undefined,
-          },
-        )
+        .post<{
+          recorded: boolean;
+          paste?: PasteChipData & { length: number };
+          ai?: { aiMessageId: string; llmTurnId: string | null; similarity: number };
+        }>(`/collab/groups/${groupId}/pastes`, {
+          documentId: active,
+          text: p.text.slice(0, 100_000),
+          html: p.html || undefined,
+          marker: p.marker ?? undefined,
+          startRel: p.startRel ?? undefined,
+          endRel: p.endRel ?? undefined,
+          ownHost: window.location.hostname,
+        })
         .then((r) => {
-          if (!r.matched || !r.aiMessageId) return;
-          track('COLLAB_AI_PASTE_MATCHED', {
+          if (!r.recorded || !r.paste) return;
+          const meta = { groupId, projectId: ws?.project.id, documentId: active };
+          track('COLLAB_PASTE_WITH_SOURCE', {
             courseId,
             metadata: {
-              aiMessageId: r.aiMessageId,
-              documentId: active,
-              llmTurnId: r.llmTurnId,
-              similarity: r.similarity,
-              length: text.length,
-              groupId,
-              projectId: ws?.project.id,
+              pasteId: r.paste.id,
+              method: r.paste.method,
+              confidence: r.paste.confidence,
+              length: p.text.length,
+              domain: r.paste.sourceDomain ?? undefined,
+              ...meta,
             },
           });
+          if (r.ai) {
+            track('COLLAB_AI_PASTE_MATCHED', {
+              courseId,
+              metadata: {
+                aiMessageId: r.ai.aiMessageId,
+                llmTurnId: r.ai.llmTurnId ?? undefined,
+                similarity: r.ai.similarity,
+                length: p.text.length,
+                ...meta,
+              },
+            });
+          }
+          setPastes((cur) => (cur.some((x) => x.id === r.paste!.id) ? cur : [...cur, r.paste!]));
         })
         .catch(() => undefined);
     },
@@ -473,9 +517,13 @@ export default function CollabWorkspace({
 
             <section data-replay-region="collab-sources">
               <h3 className="mb-1 text-xs font-semibold text-gray-800">Sources</h3>
-              <p className="text-[11px] text-gray-500">
-                Websites and other sources your group uses will be listed here.
-              </p>
+              <SourcesPanel
+                groupId={groupId}
+                courseId={courseId}
+                projectId={ws.project.id}
+                canWrite={canWrite}
+                rt={rt}
+              />
             </section>
           </aside>
         ) : (
@@ -491,7 +539,7 @@ export default function CollabWorkspace({
 
         {/* Centre */}
         <main className="relative flex min-w-0 flex-1 flex-col bg-white">
-          <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-3 py-1.5">
+          <div className="flex max-h-24 shrink-0 flex-wrap items-center gap-1 overflow-y-auto border-b border-gray-200 px-3 py-1.5">
             {docs.map((d) => (
               <button
                 key={d.id}
@@ -547,7 +595,7 @@ export default function CollabWorkspace({
                 me={{ id: user.id, name: user.name }}
                 onReady={onEditorReady}
                 onCommentRequest={onCommentRequest}
-                onPasteText={onPasteText}
+                onPaste={onPaste}
               />
             ) : (
               <p className="p-6 text-sm text-gray-500">
@@ -707,6 +755,15 @@ export default function CollabWorkspace({
           </button>
         )}
       </div>
+      {addSourceFor && (
+        <AddSourceDialog
+          pasteId={addSourceFor}
+          courseId={courseId}
+          groupId={groupId}
+          projectId={ws.project.id}
+          onClose={() => setAddSourceFor(null)}
+        />
+      )}
     </div>
   );
 }

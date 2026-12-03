@@ -969,6 +969,17 @@ Added in Prompt 7 (2026-12-03): `CollabAiController` (`collab/collab-ai.controll
 
 Staff only, `CollabAdminController` (**private** door): `GET /api/collab/admin/groups/:groupId/ai-conversations` (every member's conversation, read only) and `PATCH /api/collab/admin/courses/:courseId/settings` (`aiDailyCap`).
 
+Added in Prompt 8 (2026-12-03): `CollabPasteController` (`collab/collab-paste.controller.ts`), same class guards; writes `@Roles('student')`, reads also staff (read only).
+
+| Method | Path                                       | Door       | Notes                                                                                                                      |
+| ------ | ------------------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/collab/groups/:groupId/pastes`       | **PUBLIC** | Record a paste (text, clipboard HTML, GALS marker, range anchors); the source is worked out on the server; 120 per minute. |
+| GET    | `/api/collab/documents/:documentId/pastes` | **PUBLIC** | Paste sources of a document (the chips).                                                                                   |
+| PATCH  | `/api/collab/pastes/:pasteId/source`       | **PUBLIC** | "Add source" for an unknown paste; only the person who pasted it.                                                          |
+| GET    | `/api/collab/groups/:groupId/sources`      | **PUBLIC** | The Sources panel: sources grouped by website, who used them and where.                                                    |
+| POST   | `/api/collab/groups/:groupId/sources`      | **PUBLIC** | A source added by hand.                                                                                                    |
+| POST   | `/api/collab/copy-events`                  | **PUBLIC** | Stub for the optional browser extension (Prompt 14): page address and copied text; only a hash of the text is stored.      |
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |

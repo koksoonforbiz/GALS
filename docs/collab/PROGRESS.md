@@ -234,3 +234,35 @@
   - Open questions:
     - Real answers need the demo course teacher to have an AI key (or the platform Bedrock credential) on the server. Costs go to that teacher's usage, like the lesson assistant.
     - The assistant reads the saved document state, which lags live typing by about half a second.
+- **2026-12-03, Prompt 8 (automatic paste sources and the Sources panel).**
+  - Spike first: `docs/collab/clipboard-spike.html` (standalone page, never deployed) lists every clipboard type and its content on paste. `docs/collab/CLIPBOARD_FINDINGS.md` has the manual checklist for Chrome, Edge, Firefox and Safari on Windows and macOS (news site, Wikipedia, PDF, ChatGPT, Google Docs, GALS document and chat). One automated data point: headless Chromium 145 on Windows gives the page `text/plain` and `text/html`, never the page address. Links in the copied text are absolute for web pages (relative links resolved), so they carry the site's domain. Text without links (most news, PDFs, AI chats) carries no hint at all.
+  - What changed:
+    - Every paste of 20+ characters into a shared document is reported after it happens (never blocked). The server works out the source in this order (D17) and stores it in `collab_paste_provenance`:
+      1. own AI reply ("From my AI assistant", also an AI link from Prompt 7);
+      2. browser extension copy event (table and API stub only; the extension is Prompt 14);
+      3. GALS marker (copies from a group document or the chat carry `application/x-gals-source` and an HTML comment);
+      4. HTML hints (source header 0.9, canonical or og:url 0.8, most links to one site 0.5, one link 0.4, image host 0.3);
+      5. a match with a recent chat message (0.7);
+      6. unknown.
+      Moving text within the same document is not recorded.
+    - A small chip under each pasted block: "Pasted from en.wikipedia.org (likely)", "Pasted from mas.gov.sg" (a link to the source), "Pasted from "Notes"", "Pasted from the group chat", "From my AI assistant" or "Source unknown".
+      - Chips are editor decorations anchored with Yjs relative positions, so they follow the text, disappear when it is deleted, and appear live for teammates.
+      - For unknown sources, only the person who pasted sees an optional "Add source" (web address, AI tool outside GALS, my notes, textbook, other).
+    - Sources panel (left): every source of the group grouped by website, with who used it, in which documents and how often. It also counts pastes from AI assistants, from the group's own documents and chat, and with no source yet. Students can add a source by hand.
+    - Capture: `COLLAB_PASTE_WITH_SOURCE` (method, confidence, length, domain only; the full address stays in the collab table) and `COLLAB_SOURCE_ADDED`. The assistant's paste matching (`COLLAB_AI_PASTE_MATCHED`) now runs through the same paste route.
+    - Layout fix: the document tab bar is capped at a few lines and scrolls, so many documents can no longer push the editor off the screen (found by the editor test with many test documents).
+  - New tables and migrations: `20261203190000_collab_paste_sources` adds `collab_paste_provenance`, `collab_source` (unique per group and address), `collab_copy_event` (hash of the copied text only), and two `ActivityAction` values.
+  - New routes: six PUBLIC routes; see `docs/two-door/api-classification.md`. apps/collab relays the new `pastes:update` event.
+  - Verified:
+    - API tests: full suite 111 suites, 1,010 passed. New tests:
+      - `paste-hints.spec.ts` (8): clipboard-style fixtures (Windows CF_HTML source header, og:url, Wikipedia links, single link, image host, Google Docs, relative links, own host, local and script links), markers, and timing (5,000 characters against 200 AI replies in 44 ms).
+      - `collab-paste.integration.spec.ts` (7): each method with fixtures and the order between them; the extension stub stores no text; one source per website; same-document and other-group markers; add source by the paster only; Sources panel grouping, who and where; non-members and staff cannot record; switch off returns 404.
+    - apps/collab tests: 13 passed.
+    - Browser:
+      - `e2e/collab-paste.e2e.spec.ts` passed. It covers the Wikipedia-style chip seen by a teammate, an unknown paste with "Add source" for the paster only (the chip changes for both), a real Ctrl+C and Ctrl+V from one GALS document into another ("Pasted from "<title>""), the Sources panel with who used each site, a source added by hand that the teammate sees, and a 5,000-character paste handled in under 100 ms in the page.
+      - `collab-ai` now checks the "From my AI assistant" chip.
+      - `collab-chat`, `collab-workspace`, `collab-editor` and `collab-isolation` (switch on, prompting-course student) still pass.
+    - Bundle check: student entry +1,454 bytes, staff entry +2,936 (unchanged). Two-door checks pass. Lint passes (warnings only).
+  - Open questions:
+    - Fill in the manual clipboard checklist in `CLIPBOARD_FINDINGS.md` on real browsers (especially Safari and Firefox, and whether any browser passes a source address).
+    - Real page addresses need the optional browser extension (Prompt 14).

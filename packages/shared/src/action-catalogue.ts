@@ -1710,6 +1710,24 @@ export const ACTION_CATALOGUE = {
       length: 'number',
     },
   },
+  /** Text pasted into a shared document, with where it came from (domain only here; the full address stays in collab tables). */
+  COLLAB_PASTE_WITH_SOURCE: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { pasteId: 'string', method: 'string', confidence: 'number', length: 'number' },
+    optional: { documentId: 'string', domain: 'string', groupId: 'string', projectId: 'string' },
+  },
+  /** A source was added to the group's Sources: by hand, or for a pasted block whose source was unknown. */
+  COLLAB_SOURCE_ADDED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { sourceId: 'string', kind: 'string', via: 'string' },
+    optional: { domain: 'string', pasteId: 'string', groupId: 'string', projectId: 'string' },
+  },
 } satisfies Record<string, ActionSpec>;
 
 export type CatalogueAction = keyof typeof ACTION_CATALOGUE;

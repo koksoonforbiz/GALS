@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react';
+import type { EditorState } from '@tiptap/pm/state';
 import { EditorContent, Mark, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -16,7 +17,12 @@ import {
   AiSource,
   CollabImage,
   CommentHighlights,
+  PasteCapture,
+  PasteChips,
+  anchorAt,
+  pastesKey,
   positionAnchor,
+  type PasteChipData,
   commentsKey,
   selectionAnchor,
   threadRange,
@@ -91,6 +97,20 @@ export interface DocEditorApi {
     text: string,
     mark: { turnId: string; by: string },
   ) => { positionRel: string | null } | null;
+  /** Source chips under pasted blocks (Prompt 8). */
+  setPastes: (
+    pastes: PasteChipData[],
+    meId: string,
+    onAddSource: (pasteId: string) => void,
+  ) => void;
+}
+
+export interface PastePayload {
+  text: string;
+  html: string;
+  marker: unknown;
+  startRel: string | null;
+  endRel: string | null;
 }
 
 export interface DocEditorProps {
@@ -98,8 +118,8 @@ export interface DocEditorProps {
   onReady?: (api: DocEditorApi | null) => void;
   /** The member pressed "Comment" with text selected. */
   onCommentRequest?: (anchor: CommentAnchor) => void;
-  /** Text pasted into the document (for AI paste matching), with its position anchor. */
-  onPasteText?: (text: string, positionRel: string | null) => void;
+  /** A paste of 20+ characters, reported after it happened (Prompt 8 paste sources). */
+  onPaste?: (p: PastePayload) => void;
   documentId: string;
   groupId: string;
   courseId: string;
@@ -168,7 +188,7 @@ function DocEditorLive({
   conn,
   onReady,
   onCommentRequest,
-  onPasteText,
+  onPaste,
 }: DocEditorProps & { conn: Conn }) {
   const { ydoc, provider, pud } = conn;
   const { track } = useActivityLog();
@@ -182,16 +202,42 @@ function DocEditorLive({
   );
   const myColor = colorFor(me.id);
 
-  const pasteRef = useRef(onPasteText);
-  pasteRef.current = onPasteText;
+  // Paste sources: what was on the clipboard, then (after the paste) its range.
+  const pasteRef = useRef(onPaste);
+  pasteRef.current = onPaste;
+  const pending = useRef<Omit<PastePayload, 'startRel' | 'endRel'> | null>(null);
+  const onRange = useRef<((from: number, to: number, state: EditorState) => void) | null>(null);
+  onRange.current = (from, to, state) => {
+    const p = pending.current;
+    pending.current = null;
+    if (!p || !pasteRef.current) return;
+    pasteRef.current({
+      ...p,
+      startRel: anchorAt(state, from, 'right'),
+      endRel: anchorAt(state, to, 'left'),
+    });
+  };
   const editor = useEditor(
     {
       editable: access === 'write',
       editorProps: {
         handlePaste: (view, event) => {
-          const text = event.clipboardData?.getData('text/plain') ?? '';
-          if (text.trim().length >= 40 && view.editable && pasteRef.current) {
-            pasteRef.current(text, positionAnchor(view.state, view.state.selection.from));
+          const data = event.clipboardData;
+          const text = data?.getData('text/plain') ?? '';
+          pending.current = null;
+          if (data && text.trim().length >= 20 && view.editable) {
+            let marker: unknown = null;
+            try {
+              const raw = data.getData('application/x-gals-source');
+              marker = raw ? JSON.parse(raw) : null;
+            } catch {
+              marker = null;
+            }
+            pending.current = {
+              text,
+              html: (data.getData('text/html') ?? '').slice(0, 200_000),
+              marker,
+            };
           }
           return false; // the paste itself carries on as normal
         },
@@ -202,6 +248,8 @@ function DocEditorLive({
         CollabImage,
         CommentHighlights,
         AiSource,
+        PasteChips,
+        PasteCapture.configure({ onRange }),
         Collaboration.configure({
           document: ydoc,
           ySyncOptions: { permanentUserData: pud, colors: COLLAB_COLORS },
@@ -346,6 +394,10 @@ function DocEditorLive({
           .run();
         return ok ? { positionRel } : null;
       },
+      setPastes: (pastes, meId, onAddSource) => {
+        if (editor.isDestroyed) return;
+        editor.view.dispatch(editor.state.tr.setMeta(pastesKey, { pastes, meId, onAddSource }));
+      },
       insertImage: (attachmentId, alt) => {
         if (!editor.isEditable) return false;
         return editor
@@ -357,6 +409,19 @@ function DocEditorLive({
     });
     return () => onReady(null);
   }, [editor, onReady, documentId]);
+
+  // Copies from this document carry a GALS marker, so a paste into another
+  // document of the group shows where it came from (Prompt 8).
+  const markCopy = (e: ClipboardEvent<HTMLDivElement>) => {
+    try {
+      const marker = JSON.stringify({ kind: 'document', id: documentId, groupId });
+      const html = e.clipboardData.getData('text/html');
+      e.clipboardData.setData('application/x-gals-source', marker);
+      if (html) e.clipboardData.setData('text/html', `<!--gals-source:${marker}-->${html}`);
+    } catch {
+      // the copy itself is unaffected
+    }
+  };
 
   const requestComment = () => {
     if (!editor || !onCommentRequest) return;
@@ -494,9 +559,10 @@ function DocEditorLive({
       </div>
 
       <style>
-        {
-          '.collab-authorship .collab-ai-text{border-bottom:1px dashed #7c3aed;background:rgba(124,58,237,.06)}'
-        }
+        {'.collab-authorship .collab-ai-text{border-bottom:1px dashed #7c3aed;background:rgba(124,58,237,.06)}' +
+          '.collab-paste-chip{display:flex;gap:8px;margin:-6px 0 10px;font-size:11px;color:#6b7280;user-select:none}' +
+          '.collab-paste-chip a{color:#4b5563;text-decoration:underline}' +
+          '.collab-paste-chip button{color:#2563eb}'}
       </style>
       {hint && (
         <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800">
@@ -529,6 +595,8 @@ function DocEditorLive({
         <div
           className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
           data-replay-region={`collab-editor:${documentId}`}
+          onCopy={markCopy}
+          onCut={markCopy}
         >
           <EditorContent
             editor={editor}

@@ -387,6 +387,8 @@ enum ActivityAction {
   COLLAB_AI_INSERTED
   COLLAB_AI_SHARED
   COLLAB_AI_PASTE_MATCHED
+  COLLAB_PASTE_WITH_SOURCE
+  COLLAB_SOURCE_ADDED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4303,6 +4305,7 @@ model CollabGroup {
   chatReads             CollabChatRead[]
   attachments           CollabAttachment[]
   collabAiConversations CollabAiConversation[]
+  sources               CollabSource[]
 
   @@index([projectId])
   @@map("collab_group")
@@ -4376,6 +4379,7 @@ model CollabDocument {
 
   submissions    CollabSubmission[]
   commentThreads CollabCommentThread[]
+  pastes         CollabPasteProvenance[]
 
   @@index([groupId])
   @@map("collab_document")
@@ -4650,4 +4654,78 @@ model CollabAiLink {
   @@index([llmTurnId])
   @@index([aiMessageId])
   @@map("collab_ai_link")
+}
+
+/// Where pasted text came from (Prompt 8). Worked out on every paste of 20+
+/// characters: own AI reply, browser-extension copy event, a GALS marker
+/// (another group document or the chat), hints in the pasted HTML, a match
+/// with the group chat, else unknown.
+/// method: 'own_ai' | 'extension' | 'internal' | 'html_hint' | 'manual' | 'unknown'
+model CollabPasteProvenance {
+  id           String         @id @default(uuid()) @db.Uuid
+  documentId   String         @map("document_id") @db.Uuid
+  document     CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  groupId      String         @map("group_id") @db.Uuid
+  userId       String         @map("user_id") @db.Uuid
+  sessionId    String?        @map("session_id") @db.Uuid
+  /// Yjs relative positions of the pasted range (start, end).
+  positionRel  Bytes?         @map("position_rel")
+  endRel       Bytes?         @map("end_rel")
+  length       Int
+  textHash     String         @map("text_hash")
+  method       String
+  sourceUrl    String?        @map("source_url")
+  sourceTitle  String?        @map("source_title")
+  sourceDomain String?        @map("source_domain")
+  confidence   Float          @db.Real
+  /// 'document:<id>' or 'chat' for internal pastes
+  internalRef  String?        @map("internal_ref")
+  aiLinkId     String?        @map("ai_link_id") @db.Uuid
+  sourceId     String?        @map("source_id") @db.Uuid
+  source       CollabSource?  @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([documentId])
+  @@index([userId, createdAt])
+  @@map("collab_paste_provenance")
+}
+
+/// Sources used by a group: from pastes or added by hand.
+/// kind: 'website' | 'ai_outside' | 'notes' | 'textbook' | 'other'
+model CollabSource {
+  id        String      @id @default(uuid()) @db.Uuid
+  groupId   String      @map("group_id") @db.Uuid
+  group     CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  kind      String
+  url       String?
+  domain    String?
+  title     String?
+  addedBy   String      @map("added_by") @db.Uuid
+  /// 'paste' | 'manual'
+  addedVia  String      @map("added_via")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  pastes CollabPasteProvenance[]
+
+  @@unique([groupId, url])
+  @@index([groupId, domain])
+  @@map("collab_source")
+}
+
+/// Copy events reported by the optional browser extension (table and API
+/// stub in Prompt 8; the extension is Prompt 14). Only a hash of the copied
+/// text is kept, matched against later pastes by the same student.
+model CollabCopyEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  url       String
+  title     String?
+  domain    String?
+  textHash  String   @map("text_hash")
+  length    Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@map("collab_copy_event")
 }
