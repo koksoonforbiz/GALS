@@ -3,6 +3,8 @@ import { RagModule } from '../rag/rag.module';
 import { CollabAdminController } from './collab-admin.controller';
 import { CollabDocsController } from './collab-docs.controller';
 import { CollabDocsService } from './collab-docs.service';
+import { CollabSubmissionsService } from './collab-submissions.service';
+import { CollabPreviewService } from './collab-preview.service';
 import { CollabAdminService } from './collab-admin.service';
 import { CollabFlagsService } from './collab-flags.service';
 import { CollabHomeService } from './collab-home.service';
@@ -26,6 +28,8 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabAdminService,
     CollabHomeService,
     CollabDocsService,
+    CollabSubmissionsService,
+    CollabPreviewService,
     CollabEnabledGuard,
     CollabAccessGuard,
     CollabStaffGuard,

@@ -923,6 +923,18 @@ Added in Prompt 4 (2026-12-03): `CollabDocsController` (`collab/collab-docs.cont
 | GET    | `/api/collab/documents/:documentId/versions/:snapshotId` | **PUBLIC** | One snapshot's state.                                                                                                                                                                |
 | GET    | `/api/collab/documents/:documentId/authors`              | **PUBLIC** | Yjs client id to member name.                                                                                                                                                        |
 
+Added in Prompt 5 (2026-12-03), same controller and access rules:
+
+| Method | Path                                         | Door       | Notes                                                                                                                                                    |
+| ------ | -------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/collab/groups/:groupId/workspace`      | **PUBLIC** | Course, group members, brief, milestones and resources for the workspace, plus `access`.                                                                 |
+| POST   | `/api/collab/groups/:groupId/submissions`    | **PUBLIC** | `@Roles('student')`, members only; freezes the document as a `submission` snapshot plus an append-only `collab_submission` row; throttled 20 per minute. |
+| GET    | `/api/collab/groups/:groupId/submissions`    | **PUBLIC** | Submissions of the group.                                                                                                                                |
+| GET    | `/api/collab/submissions/:submissionId/html` | **PUBLIC** | Standalone HTML file of the frozen version; `attachment`, `nosniff`, CSP `default-src 'none'`; all text escaped, only http, https and mailto links kept. |
+| GET    | `/api/collab/resources/:resourceId/preview`  | **PUBLIC** | First 50 rows of a CSV or XLSX dataset (same access check as download; files over 10 MB refused).                                                        |
+
+Staff only, `CollabAdminController`: `GET /api/collab/admin/courses/:courseId/groups-overview` (each group with members, documents and latest submissions; **private** door).
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |

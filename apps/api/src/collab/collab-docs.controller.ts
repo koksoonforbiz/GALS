@@ -7,8 +7,10 @@ import {
   ParseUUIDPipe,
   Post,
   Request,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import { JwtAuthGuard, RolesGuard, Roles } from '../auth';
@@ -16,11 +18,15 @@ import { ZodValidationPipe } from '../common';
 import { requestDoor } from '../common/door/door.decorator';
 import { CollabEnabledGuard } from './collab.guards';
 import { CollabDocsService } from './collab-docs.service';
+import { CollabSubmissionsService } from './collab-submissions.service';
+import { CollabPreviewService } from './collab-preview.service';
 
 interface Req {
   user: { id: string; role: string };
   headers: Record<string, unknown>;
 }
+
+const Submit = z.object({ milestoneId: z.string().uuid(), documentId: z.string().uuid() });
 
 const CreateDocument = z.object({
   title: z.string().trim().min(1).max(200),
@@ -37,7 +43,56 @@ const CreateDocument = z.object({
 @UseGuards(CollabEnabledGuard, JwtAuthGuard, RolesGuard)
 @Roles('student', 'teacher', 'admin')
 export class CollabDocsController {
-  constructor(private readonly docs: CollabDocsService) {}
+  constructor(
+    private readonly docs: CollabDocsService,
+    private readonly submissions: CollabSubmissionsService,
+    private readonly previews: CollabPreviewService,
+  ) {}
+
+  @Post('groups/:groupId/submissions')
+  @Roles('student')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  submit(
+    @Request() req: Req,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Body(new ZodValidationPipe(Submit)) dto: z.infer<typeof Submit>,
+  ) {
+    return this.submissions.submit(groupId, req.user, dto);
+  }
+
+  @Get('groups/:groupId/submissions')
+  async listSubmissions(
+    @Request() req: Req,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+  ) {
+    return { submissions: await this.submissions.list(groupId, req.user) };
+  }
+
+  /** The submission as an HTML file (download; no scripts can run). */
+  @Get('submissions/:submissionId/html')
+  async submissionHtml(
+    @Request() req: Req,
+    @Param('submissionId', new ParseUUIDPipe()) submissionId: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const { html, filename } = await this.submissions.html(submissionId, req.user);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return html;
+  }
+
+  /** First rows of a CSV or XLSX resource as a table. */
+  @Get('resources/:resourceId/preview')
+  preview(@Request() req: Req, @Param('resourceId', new ParseUUIDPipe()) resourceId: string) {
+    return this.previews.preview(resourceId, req.user);
+  }
+
+  @Get('groups/:groupId/workspace')
+  workspace(@Request() req: Req, @Param('groupId', new ParseUUIDPipe()) groupId: string) {
+    return this.docs.workspace(groupId, req.user);
+  }
 
   @Get('groups/:groupId/documents')
   async list(@Request() req: Req, @Param('groupId', new ParseUUIDPipe()) groupId: string) {

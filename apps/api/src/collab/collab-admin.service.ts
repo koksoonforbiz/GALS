@@ -288,4 +288,59 @@ export class CollabAdminService {
       external: false,
     };
   }
+
+  /** Teacher view: every group with members, documents, last activity and submissions. */
+  async groupsOverview(courseId: string) {
+    const groups = await this.prisma.collabGroup.findMany({
+      where: { archivedAt: null, project: { courseId, archivedAt: null } },
+      orderBy: [{ project: { position: 'asc' } }, { createdAt: 'asc' }],
+      include: {
+        project: { select: { id: true, title: true } },
+        members: { where: { leftAt: null }, orderBy: { joinedAt: 'asc' } },
+        documents: {
+          where: { archivedAt: null },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, title: true, kind: true, lastUpdateAt: true },
+        },
+        submissions: {
+          orderBy: { submittedAt: 'desc' },
+          select: {
+            id: true,
+            submittedAt: true,
+            submittedBy: true,
+            milestone: { select: { title: true } },
+            document: { select: { title: true } },
+          },
+        },
+      },
+    });
+    const userIds = new Set<string>();
+    for (const g of groups) {
+      g.members.forEach((m) => userIds.add(m.userId));
+      g.submissions.forEach((s) => userIds.add(s.submittedBy));
+    }
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: [...userIds] } },
+      select: { id: true, name: true },
+    });
+    const nameOf = new Map(users.map((u) => [u.id, u.name]));
+    return groups.map((g) => {
+      const times = g.documents.map((d) => d.lastUpdateAt?.getTime() ?? 0).filter(Boolean);
+      return {
+        id: g.id,
+        name: g.name,
+        project: g.project,
+        members: g.members.map((m) => ({ id: m.userId, name: nameOf.get(m.userId) ?? 'Member' })),
+        documents: g.documents,
+        lastActivityAt: times.length ? new Date(Math.max(...times)) : null,
+        submissions: g.submissions.map((s) => ({
+          id: s.id,
+          submittedAt: s.submittedAt,
+          submittedBy: nameOf.get(s.submittedBy) ?? 'Member',
+          milestoneTitle: s.milestone.title,
+          documentTitle: s.document.title,
+        })),
+      };
+    });
+  }
 }

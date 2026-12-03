@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { useToast } from '../../../components/Toast';
+import { Link } from 'react-router-dom';
 import RichTextEditor from '../../../components/editor/RichTextEditor';
+import { downloadSubmission } from '../../../features/collab/workspace/submissionDownload';
 
 /**
  * "Collaborative project" tab of the course builder (staff door, Prompt 3).
@@ -147,6 +149,8 @@ export default function CollabAdminPanel({ courseId }: { courseId: string }) {
           ))}
         </div>
       </section>
+
+      <GroupsOverview courseId={courseId} />
 
       {data.projects.map((p) => (
         <ProjectCard key={p.id} project={p} students={data.students} inGroup={inGroup} run={run} />
@@ -499,6 +503,98 @@ function ProjectCard({
           </p>
         )}
       </div>
+    </section>
+  );
+}
+
+interface GroupOverview {
+  id: string;
+  name: string;
+  project: { id: string; title: string };
+  members: Array<{ id: string; name: string }>;
+  documents: Array<{ id: string; title: string; lastUpdateAt: string | null }>;
+  lastActivityAt: string | null;
+  submissions: Array<{
+    id: string;
+    submittedAt: string;
+    submittedBy: string;
+    milestoneTitle: string;
+    documentTitle: string;
+  }>;
+}
+
+/** Teacher view of every group: members, documents, last activity, submissions; open read only. */
+function GroupsOverview({ courseId }: { courseId: string }) {
+  const [groups, setGroups] = useState<GroupOverview[] | null>(null);
+  useEffect(() => {
+    api
+      .get<GroupOverview[]>(`/collab/admin/courses/${courseId}/groups-overview`)
+      .then(setGroups)
+      .catch(() => setGroups([]));
+  }, [courseId]);
+  if (!groups) return null;
+  return (
+    <section className="rounded-lg border border-gray-200 p-4" data-testid="collab-groups-overview">
+      <h3 className="mb-2 text-sm font-semibold text-gray-900">Groups at a glance</h3>
+      {groups.length === 0 ? (
+        <p className="text-sm text-gray-500">No groups yet.</p>
+      ) : (
+        <table className="w-full text-left text-xs">
+          <thead className="text-gray-500">
+            <tr>
+              <th className="py-1">Group</th>
+              <th>Members</th>
+              <th>Documents</th>
+              <th>Last activity</th>
+              <th>Submissions</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((g) => (
+              <tr key={g.id} className="border-t border-gray-100 align-top">
+                <td className="py-2 pr-2">
+                  <div className="font-medium text-gray-900">{g.name}</div>
+                  <div className="text-gray-500">{g.project.title}</div>
+                </td>
+                <td className="pr-2">{g.members.map((m) => m.name).join(', ') || 'None'}</td>
+                <td className="pr-2">{g.documents.map((d) => d.title).join(', ') || 'None'}</td>
+                <td className="pr-2">
+                  {g.lastActivityAt ? new Date(g.lastActivityAt).toLocaleString() : 'No edits yet'}
+                </td>
+                <td className="pr-2">
+                  {g.submissions.length === 0
+                    ? 'None'
+                    : g.submissions.map((s) => (
+                        <div key={s.id}>
+                          {s.milestoneTitle}: {s.documentTitle} ({s.submittedBy},{' '}
+                          {new Date(s.submittedAt).toLocaleDateString()}){' '}
+                          <button
+                            type="button"
+                            className="text-blue-600 hover:underline"
+                            onClick={() =>
+                              void downloadSubmission(s.id, `${g.name} - ${s.milestoneTitle}.html`)
+                            }
+                          >
+                            HTML
+                          </button>
+                        </div>
+                      ))}
+                </td>
+                <td>
+                  <Link
+                    to={`/teacher/collab/${courseId}/groups/${g.id}`}
+                    className="whitespace-nowrap text-blue-600 hover:underline"
+                    data-testid="collab-open-group"
+                  >
+                    Open (read only)
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }

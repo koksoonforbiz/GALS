@@ -92,6 +92,12 @@ export class CollabAdminController {
     return this.admin.overview(courseId);
   }
 
+  @Get('courses/:courseId/groups-overview')
+  @UseGuards(CollabStaffGuard)
+  groupsOverview(@Param('courseId', new ParseUUIDPipe()) courseId: string) {
+    return this.admin.groupsOverview(courseId);
+  }
+
   @Patch('courses/:courseId/flags')
   @UseGuards(CollabStaffGuard)
   async setFlag(

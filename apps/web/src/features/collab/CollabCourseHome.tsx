@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import BriefView from './BriefView';
 import { api, ApiError } from '../../lib/api';
 
 /**
@@ -39,13 +38,6 @@ interface HomeData {
       url: string | null;
     }>;
   } | null;
-}
-
-function BriefView({ html }: { html: string }) {
-  // Read-only Tiptap: the HTML is parsed through the editor schema, so only
-  // known nodes and safe links survive (no scripts, no unknown attributes).
-  const editor = useEditor({ editable: false, extensions: [StarterKit], content: html });
-  return <EditorContent editor={editor} className="prose prose-sm max-w-none" />;
 }
 
 function formatDate(iso: string | null): string {

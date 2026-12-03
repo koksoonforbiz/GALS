@@ -197,4 +197,64 @@ export class CollabDocsService {
       name: name.get(c.userId) ?? 'Member',
     }));
   }
+
+  /** Everything the group workspace shows: group, project brief, milestones, resources, access. */
+  async workspace(groupId: string, user: CollabUser) {
+    const { access, courseId } = await this.groupAccess(groupId, user);
+    const group = await this.prisma.collabGroup.findUnique({
+      where: { id: groupId },
+      include: {
+        members: { where: { leftAt: null }, orderBy: { joinedAt: 'asc' } },
+        project: {
+          include: {
+            milestones: {
+              where: { archivedAt: null },
+              orderBy: [{ position: 'asc' }, { dueAt: 'asc' }],
+            },
+            resources: {
+              where: { archivedAt: null },
+              orderBy: { createdAt: 'asc' },
+              select: { id: true, kind: true, title: true, mime: true, sizeBytes: true, url: true },
+            },
+          },
+        },
+      },
+    });
+    if (!group) throw new NotFoundException();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: group.members.map((m) => m.userId) } },
+      select: { id: true, name: true },
+    });
+    const nameOf = new Map(users.map((u) => [u.id, u.name]));
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { id: true, title: true },
+    });
+    return {
+      access,
+      course,
+      group: {
+        id: group.id,
+        name: group.name,
+        members: group.members.map((m) => ({
+          id: m.userId,
+          name: nameOf.get(m.userId) ?? 'Member',
+          you: m.userId === user.id,
+        })),
+      },
+      project: {
+        id: group.project.id,
+        title: group.project.title,
+        topic: group.project.topic,
+        briefHtml: group.project.briefHtml,
+        milestones: group.project.milestones.map((m) => ({
+          id: m.id,
+          title: m.title,
+          description: m.description,
+          dueAt: m.dueAt,
+        })),
+        resources: group.project.resources,
+      },
+    };
+  }
 }

@@ -369,6 +369,9 @@ enum ActivityAction {
   COLLAB_DOC_EDIT_BATCH
   COLLAB_DOC_VERSION_VIEWED
   COLLAB_DOC_RESTORED
+  COLLAB_RESOURCE_OPENED
+  COLLAB_RESOURCE_DOWNLOADED
+  COLLAB_SUBMISSION_CREATED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4277,6 +4280,7 @@ model CollabGroup {
   members   CollabGroupMember[]
   documents CollabDocument[]
 
+  submissions CollabSubmission[]
   @@index([projectId])
   @@map("collab_group")
 }
@@ -4313,6 +4317,7 @@ model CollabMilestone {
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
   archivedAt  DateTime?     @map("archived_at") @db.Timestamptz
 
+  submissions CollabSubmission[]
   @@index([projectId])
   @@map("collab_milestone")
 }
@@ -4345,6 +4350,7 @@ model CollabDocument {
   snapshots CollabDocSnapshot[]
   clients   CollabDocClient[]
 
+  submissions CollabSubmission[]
   @@index([groupId])
   @@map("collab_document")
 }
@@ -4382,6 +4388,7 @@ model CollabDocSnapshot {
   createdBy     String?        @map("created_by") @db.Uuid
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
+  submissions CollabSubmission[]
   @@index([documentId, upToUpdateId])
   @@map("collab_doc_snapshot")
 }
@@ -4397,4 +4404,26 @@ model CollabDocClient {
 
   @@unique([documentId, yjsClientId])
   @@map("collab_doc_client")
+}
+
+/// A milestone submission: an immutable copy of a shared document made by the
+/// server from its own stored state (snapshot, ProseMirror JSON, HTML). A
+/// trigger refuses UPDATE and DELETE.
+model CollabSubmission {
+  id          String            @id @default(uuid()) @db.Uuid
+  milestoneId String            @map("milestone_id") @db.Uuid
+  milestone   CollabMilestone   @relation(fields: [milestoneId], references: [id], onDelete: Restrict)
+  groupId     String            @map("group_id") @db.Uuid
+  group       CollabGroup       @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  documentId  String            @map("document_id") @db.Uuid
+  document    CollabDocument    @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  snapshotId  String            @map("snapshot_id") @db.Uuid
+  snapshot    CollabDocSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Restrict)
+  submittedBy String            @map("submitted_by") @db.Uuid
+  submittedAt DateTime          @default(now()) @map("submitted_at") @db.Timestamptz
+  html        String
+  json        Json
+
+  @@index([groupId, milestoneId])
+  @@map("collab_submission")
 }

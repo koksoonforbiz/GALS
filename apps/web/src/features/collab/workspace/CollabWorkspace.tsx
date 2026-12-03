@@ -2,12 +2,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
+import { useActivityLog } from '../../../lib/activity-log';
+import BriefView from '../BriefView';
 import DocEditor from './DocEditor';
+import ResourceViewer, { type WorkspaceResource } from './ResourceViewer';
+import { downloadSubmission } from './submissionDownload';
 
 /**
- * Group workspace (Prompt 4): the group's shared documents, edited live.
- * Prompt 5 adds the full three-panel layout (brief, milestones, resources;
- * chat, AI assistant and comments).
+ * Group workspace (Prompts 4 and 5). Three panels like the lesson page:
+ *   left:   project brief, milestones (status, submit), resources and
+ *           datasets, Sources (Prompt 8);
+ *   centre: document tabs and the live editor;
+ *   right:  Group chat, My AI assistant, Comments (Prompts 6 and 7).
+ * Panels collapse; fits a 1280 px laptop screen. Staff open the same page
+ * read-only from the staff door.
  */
 
 interface DocSummary {
@@ -16,6 +24,34 @@ interface DocSummary {
   kind: string;
   lastUpdateAt: string | null;
 }
+interface Milestone {
+  id: string;
+  title: string;
+  description: string | null;
+  dueAt: string | null;
+}
+interface WorkspaceData {
+  access: 'write' | 'read';
+  course: { id: string; title: string } | null;
+  group: { id: string; name: string; members: Array<{ id: string; name: string; you: boolean }> };
+  project: {
+    id: string;
+    title: string;
+    topic: string | null;
+    briefHtml: string | null;
+    milestones: Milestone[];
+    resources: WorkspaceResource[];
+  };
+}
+interface Submission {
+  id: string;
+  milestoneId: string;
+  milestoneTitle: string;
+  documentId: string;
+  documentTitle: string;
+  submittedAt: string;
+  submittedBy: string;
+}
 
 const KINDS: Array<[string, string]> = [
   ['proposal', 'Proposal'],
@@ -23,26 +59,60 @@ const KINDS: Array<[string, string]> = [
   ['report', 'Final report'],
   ['other', 'Other'],
 ];
+const RIGHT_TABS = [
+  ['chat', 'Group chat', 'Group chat will appear here soon.'],
+  [
+    'ai',
+    'My AI assistant',
+    'Your own AI assistant will appear here soon. Your teammates will not see your conversations.',
+  ],
+  ['comments', 'Comments', 'Comments on the document will appear here soon.'],
+] as const;
 
-export default function CollabWorkspace() {
+function formatDate(iso: string | null): string {
+  return iso
+    ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    : 'No due date';
+}
+
+/**
+ * `backTo` is given by the staff route (teacherRoutes.tsx) so the student
+ * bundle never carries staff paths (scripts/two-door/check-student-bundle.mjs).
+ */
+export default function CollabWorkspace({
+  backTo,
+}: { backTo?: (courseId: string) => string } = {}) {
   const { courseId = '', groupId = '' } = useParams<{ courseId: string; groupId: string }>();
+  const staffView = backTo !== undefined;
   const { user } = useAuth();
-  const [docs, setDocs] = useState<DocSummary[] | null>(null);
-  const [access, setAccess] = useState<'write' | 'read'>('read');
+  const { track } = useActivityLog();
+  const [ws, setWs] = useState<WorkspaceData | null>(null);
+  const [docs, setDocs] = useState<DocSummary[]>([]);
+  const [subs, setSubs] = useState<Submission[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newKind, setNewKind] = useState('proposal');
-  const [projectId, setProjectId] = useState<string | undefined>();
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [rightTab, setRightTab] = useState<(typeof RIGHT_TABS)[number][0]>('chat');
+  const [briefOpen, setBriefOpen] = useState(false);
+  const [viewing, setViewing] = useState<WorkspaceResource | null>(null);
+  const [submitFor, setSubmitFor] = useState<string | null>(null);
+  const [submitDoc, setSubmitDoc] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await api.get<{ access: 'write' | 'read'; documents: DocSummary[] }>(
-        `/collab/groups/${groupId}/documents`,
-      );
-      setDocs(r.documents);
-      setAccess(r.access);
-      setActive((a) => a ?? r.documents[0]?.id ?? null);
+      const [w, d, s] = await Promise.all([
+        api.get<WorkspaceData>(`/collab/groups/${groupId}/workspace`),
+        api.get<{ documents: DocSummary[] }>(`/collab/groups/${groupId}/documents`),
+        api.get<{ submissions: Submission[] }>(`/collab/groups/${groupId}/submissions`),
+      ]);
+      setWs(w);
+      setDocs(d.documents);
+      setSubs(s.submissions);
+      setActive((a) => a ?? d.documents[0]?.id ?? null);
     } catch (e) {
       setError(
         e instanceof ApiError && e.status === 403
@@ -54,13 +124,9 @@ export default function CollabWorkspace() {
 
   useEffect(() => {
     void load();
-    api
-      .get<{ project: { id: string } | null }>(`/collab/courses/${courseId}/home`)
-      .then((h) => setProjectId(h.project?.id))
-      .catch(() => {});
-  }, [load, courseId]);
+  }, [load]);
 
-  const create = async () => {
+  const createDoc = async () => {
     const doc = await api.post<DocSummary>(`/collab/groups/${groupId}/documents`, {
       title: newTitle.trim(),
       kind: newKind,
@@ -70,77 +136,378 @@ export default function CollabWorkspace() {
     setActive(doc.id);
   };
 
+  const submit = async (milestoneId: string) => {
+    if (!submitDoc) return;
+    const s = await api.post<{ id: string; milestoneId: string; documentId: string }>(
+      `/collab/groups/${groupId}/submissions`,
+      {
+        milestoneId,
+        documentId: submitDoc,
+      },
+    );
+    track('COLLAB_SUBMISSION_CREATED', {
+      courseId,
+      metadata: {
+        submissionId: s.id,
+        milestoneId,
+        documentId: submitDoc,
+        groupId,
+        projectId: ws?.project.id,
+      },
+    });
+    setSubmitFor(null);
+    setSubmitDoc('');
+    setNotice('Submitted. Everyone in your group can see it below the milestone.');
+    await load();
+  };
+
+  const openResource = (r: WorkspaceResource) => {
+    const meta = {
+      resourceId: r.id,
+      kind: r.kind,
+      groupId,
+      projectId: ws?.project.id,
+      mime: r.mime ?? undefined,
+    };
+    if (r.kind === 'link') {
+      track('COLLAB_RESOURCE_OPENED', { courseId, metadata: meta });
+      window.open(r.url ?? '#', '_blank', 'noopener,noreferrer');
+      return;
+    }
+    track('COLLAB_RESOURCE_OPENED', { courseId, metadata: meta });
+    setViewing(r);
+  };
+
   if (error) return <div className="p-6 text-sm text-red-600">{error}</div>;
-  if (!docs || !user)
+  if (!ws || !user)
     return <div className="p-6 text-sm text-gray-500">Opening your workspace...</div>;
+  const canWrite = ws.access === 'write';
+  const now = Date.now();
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] min-h-0 flex-col" data-testid="collab-workspace">
-      <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 bg-white px-3 py-2">
+    <div
+      className="flex h-[calc(100vh-4rem)] min-h-0 flex-col"
+      data-testid="collab-workspace"
+      data-access={ws.access}
+    >
+      <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-2 text-sm">
         <Link
-          to={`/student/courses/${courseId}`}
-          className="mr-2 text-xs text-gray-500 hover:text-gray-800"
+          to={backTo ? backTo(courseId) : `/student/courses/${courseId}`}
+          className="text-xs text-gray-500 hover:text-gray-800"
         >
-          Back to the project
+          {staffView ? 'Back to the course' : 'Back to the project'}
         </Link>
-        {docs.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            onClick={() => setActive(d.id)}
-            className={`rounded px-3 py-1 text-sm ${active === d.id ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
-            data-testid="collab-doc-tab"
-          >
-            {d.title}
-          </button>
-        ))}
-        {access === 'write' && (
-          <div className="ml-auto flex items-center gap-1">
-            <input
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="New document title"
-              aria-label="New document title"
-              className="w-44 rounded border border-gray-300 px-2 py-0.5 text-xs"
-            />
-            <select
-              value={newKind}
-              onChange={(e) => setNewKind(e.target.value)}
-              aria-label="Document type"
-              className="rounded border border-gray-300 px-1 py-0.5 text-xs"
-            >
-              {KINDS.map(([k, label]) => (
-                <option key={k} value={k}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={!newTitle.trim()}
-              onClick={() => void create()}
-              className="rounded bg-blue-600 px-2 py-0.5 text-xs text-white disabled:opacity-40"
-            >
-              New document
-            </button>
-          </div>
+        <span className="font-medium text-gray-900">{ws.project.title}</span>
+        <span className="text-xs text-gray-500">
+          {ws.group.name}: {ws.group.members.map((m) => m.name).join(', ')}
+        </span>
+        {!canWrite && (
+          <span className="ml-auto rounded bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+            Read only
+          </span>
         )}
       </div>
-      <div className="min-h-0 flex-1 bg-white">
-        {active ? (
-          <DocEditor
-            key={active}
-            documentId={active}
-            groupId={groupId}
-            courseId={courseId}
-            projectId={projectId}
-            access={access}
-            me={{ id: user.id, name: user.name }}
-          />
+
+      <div className="flex min-h-0 flex-1">
+        {/* Left panel */}
+        {leftOpen ? (
+          <aside
+            className="w-72 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 p-3 text-sm"
+            data-testid="collab-left-panel"
+          >
+            <div className="mb-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setLeftOpen(false)}
+                className="text-xs text-gray-500 hover:text-gray-800"
+                aria-label="Hide the project panel"
+              >
+                Hide
+              </button>
+            </div>
+            <section className="mb-4" data-replay-region="collab-brief">
+              <button
+                type="button"
+                onClick={() => setBriefOpen((o) => !o)}
+                className="mb-1 text-xs font-semibold text-gray-800"
+                aria-expanded={briefOpen}
+              >
+                {briefOpen ? 'Project brief (hide)' : 'Project brief (show)'}
+              </button>
+              {briefOpen &&
+                (ws.project.briefHtml ? (
+                  <BriefView html={ws.project.briefHtml} />
+                ) : (
+                  <p className="text-xs text-gray-500">No brief yet.</p>
+                ))}
+            </section>
+
+            <section
+              className="mb-4"
+              data-replay-region="collab-milestones"
+              data-testid="collab-milestones"
+            >
+              <h3 className="mb-1 text-xs font-semibold text-gray-800">Milestones</h3>
+              {notice && (
+                <p className="mb-2 rounded bg-green-50 p-2 text-xs text-green-800">{notice}</p>
+              )}
+              <ul className="space-y-2">
+                {ws.project.milestones.map((m) => {
+                  const done = subs.filter((s) => s.milestoneId === m.id);
+                  const overdue =
+                    !done.length && m.dueAt !== null && new Date(m.dueAt).getTime() < now;
+                  return (
+                    <li key={m.id} className="rounded border border-gray-200 bg-white p-2">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-medium text-gray-900">{m.title}</span>
+                        <span
+                          className={`text-[11px] ${done.length ? 'text-green-700' : overdue ? 'text-amber-700' : 'text-gray-500'}`}
+                        >
+                          {done.length
+                            ? 'Submitted'
+                            : overdue
+                              ? `Overdue (${formatDate(m.dueAt)})`
+                              : formatDate(m.dueAt)}
+                        </span>
+                      </div>
+                      {done.map((s) => (
+                        <p
+                          key={s.id}
+                          className="mt-1 text-[11px] text-gray-600"
+                          data-testid="collab-submission"
+                        >
+                          {s.documentTitle}, by {s.submittedBy},{' '}
+                          {new Date(s.submittedAt).toLocaleString()}{' '}
+                          <button
+                            type="button"
+                            className="text-blue-600 hover:underline"
+                            onClick={() => void downloadSubmission(s.id, `${s.documentTitle}.html`)}
+                          >
+                            Download
+                          </button>
+                        </p>
+                      ))}
+                      {canWrite &&
+                        (submitFor === m.id ? (
+                          <div className="mt-2 space-y-1">
+                            <select
+                              value={submitDoc}
+                              onChange={(e) => setSubmitDoc(e.target.value)}
+                              aria-label="Document to submit"
+                              className="w-full rounded border border-gray-300 px-1 py-0.5 text-xs"
+                            >
+                              <option value="">Choose a document...</option>
+                              {docs.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.title}
+                                </option>
+                              ))}
+                            </select>
+                            <p className="text-[11px] text-gray-500">
+                              A copy of the document as it is now is saved for your teacher. You can
+                              keep editing afterwards.
+                            </p>
+                            <div className="flex gap-1">
+                              <button
+                                type="button"
+                                disabled={!submitDoc}
+                                onClick={() => void submit(m.id)}
+                                className="rounded bg-blue-600 px-2 py-0.5 text-xs text-white disabled:opacity-40"
+                              >
+                                Submit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSubmitFor(null)}
+                                className="rounded border border-gray-300 px-2 py-0.5 text-xs"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSubmitFor(m.id)}
+                            className="mt-1 text-[11px] text-blue-600 hover:underline"
+                          >
+                            {done.length ? 'Submit again' : 'Submit a document'}
+                          </button>
+                        ))}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+
+            <section className="mb-4" data-replay-region="collab-resources">
+              <h3 className="mb-1 text-xs font-semibold text-gray-800">Resources and datasets</h3>
+              <ul className="space-y-1">
+                {ws.project.resources.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      onClick={() => openResource(r)}
+                      className="w-full truncate text-left text-xs text-blue-700 hover:underline"
+                      title={r.title}
+                    >
+                      {r.title}
+                      {r.kind === 'dataset' && (
+                        <span className="ml-1 rounded bg-gray-200 px-1 text-[10px] text-gray-700">
+                          dataset
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section data-replay-region="collab-sources">
+              <h3 className="mb-1 text-xs font-semibold text-gray-800">Sources</h3>
+              <p className="text-[11px] text-gray-500">
+                Websites and other sources your group uses will be listed here.
+              </p>
+            </section>
+          </aside>
         ) : (
-          <p className="p-6 text-sm text-gray-500">
-            Your group has no documents yet. Create one above to start writing together.
-          </p>
+          <button
+            type="button"
+            onClick={() => setLeftOpen(true)}
+            className="w-6 shrink-0 border-r border-gray-200 bg-gray-50 text-xs text-gray-500"
+            aria-label="Show the project panel"
+          >
+            ›
+          </button>
+        )}
+
+        {/* Centre */}
+        <main className="relative flex min-w-0 flex-1 flex-col bg-white">
+          <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-3 py-1.5">
+            {docs.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setActive(d.id)}
+                className={`rounded px-3 py-1 text-sm ${active === d.id ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                data-testid="collab-doc-tab"
+              >
+                {d.title}
+              </button>
+            ))}
+            {canWrite && (
+              <div className="ml-auto flex items-center gap-1">
+                <input
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="New document title"
+                  aria-label="New document title"
+                  className="w-40 rounded border border-gray-300 px-2 py-0.5 text-xs"
+                />
+                <select
+                  value={newKind}
+                  onChange={(e) => setNewKind(e.target.value)}
+                  aria-label="Document type"
+                  className="rounded border border-gray-300 px-1 py-0.5 text-xs"
+                >
+                  {KINDS.map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!newTitle.trim()}
+                  onClick={() => void createDoc()}
+                  className="rounded bg-blue-600 px-2 py-0.5 text-xs text-white disabled:opacity-40"
+                >
+                  New document
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="min-h-0 flex-1">
+            {active ? (
+              <DocEditor
+                key={active}
+                documentId={active}
+                groupId={groupId}
+                courseId={courseId}
+                projectId={ws.project.id}
+                access={ws.access}
+                me={{ id: user.id, name: user.name }}
+              />
+            ) : (
+              <p className="p-6 text-sm text-gray-500">
+                {canWrite
+                  ? 'Your group has no documents yet. Create one above to start writing together.'
+                  : 'This group has no documents yet.'}
+              </p>
+            )}
+          </div>
+          {viewing && (
+            <ResourceViewer
+              resource={viewing}
+              onClose={() => setViewing(null)}
+              onDownload={() =>
+                track('COLLAB_RESOURCE_DOWNLOADED', {
+                  courseId,
+                  metadata: {
+                    resourceId: viewing.id,
+                    kind: viewing.kind,
+                    groupId,
+                    projectId: ws.project.id,
+                    mime: viewing.mime ?? undefined,
+                  },
+                })
+              }
+            />
+          )}
+        </main>
+
+        {/* Right panel */}
+        {rightOpen ? (
+          <aside
+            className="flex w-80 shrink-0 flex-col border-l border-gray-200 bg-white"
+            data-testid="collab-right-panel"
+          >
+            <div className="flex items-center border-b border-gray-200 text-xs">
+              {RIGHT_TABS.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setRightTab(key)}
+                  className={`flex-1 px-2 py-2 ${rightTab === key ? 'border-b-2 border-blue-600 font-semibold text-blue-700' : 'text-gray-600'}`}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setRightOpen(false)}
+                className="px-2 text-gray-500 hover:text-gray-800"
+                aria-label="Hide the side panel"
+              >
+                ×
+              </button>
+            </div>
+            <div
+              className="flex-1 overflow-y-auto p-3 text-xs text-gray-500"
+              data-replay-region={`collab-${rightTab}`}
+            >
+              {RIGHT_TABS.find(([k]) => k === rightTab)?.[2]}
+            </div>
+          </aside>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setRightOpen(true)}
+            className="w-6 shrink-0 border-l border-gray-200 bg-gray-50 text-xs text-gray-500"
+            aria-label="Show the side panel"
+          >
+            ‹
+          </button>
         )}
       </div>
     </div>

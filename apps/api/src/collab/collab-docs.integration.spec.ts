@@ -211,6 +211,190 @@ describe('Collab documents and tickets (integration)', () => {
     );
   });
 
+  it('submissions: an immutable server-made copy; members and staff see it; rules enforced', async () => {
+    const project = await prisma.collabGroup.findUnique({
+      where: { id: ids.group },
+      select: { projectId: true },
+    });
+    const ms = await http()
+      .post(`/api/collab/admin/projects/${project!.projectId}/milestones`)
+      .set(as('teacher'))
+      .send({ title: 'Proposal' })
+      .expect(201);
+    // Editor content lives in the 'default' XML fragment (Tiptap Collaboration).
+    const editorDoc = new Y.Doc();
+    const para = new Y.XmlElement('paragraph');
+    const txt = new Y.XmlText();
+    txt.insert(0, 'Hello group, our plan');
+    para.insert(0, [txt]);
+    editorDoc.getXmlFragment('default').insert(0, [para]);
+    const upd = Y.encodeStateAsUpdate(editorDoc);
+    await prisma.collabDocUpdate.create({
+      data: {
+        documentId: ids.doc,
+        userId: ids.member,
+        yjsClientId: BigInt(editorDoc.clientID),
+        update: Buffer.from(upd),
+        byteLen: upd.byteLength,
+      },
+    });
+    const sub = await http()
+      .post(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('member'))
+      .send({ milestoneId: ms.body.id, documentId: ids.doc })
+      .expect(201);
+    const row = await prisma.collabSubmission.findUnique({
+      where: { id: sub.body.id },
+      include: { snapshot: true },
+    });
+    expect(row?.snapshot.reason).toBe('submission');
+    expect(row?.html).toContain('Hello group');
+    expect(row?.html).toContain('Milestone: Proposal');
+    await expect(
+      prisma.collabSubmission.update({ where: { id: sub.body.id }, data: { html: 'x' } }),
+    ).rejects.toThrow(/append-only/);
+    await expect(prisma.collabSubmission.delete({ where: { id: sub.body.id } })).rejects.toThrow(
+      /append-only/,
+    );
+
+    const list = await http()
+      .get(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('member2'))
+      .expect(200);
+    expect(list.body.submissions).toEqual([
+      expect.objectContaining({
+        id: sub.body.id,
+        milestoneTitle: 'Proposal',
+        documentTitle: 'Proposal',
+        submittedBy: 'member',
+      }),
+    ]);
+    const file = await http()
+      .get(`/api/collab/submissions/${sub.body.id}/html`)
+      .set(as('teacher'))
+      .expect(200);
+    expect(file.headers['content-type']).toMatch(/text\/html/);
+    expect(file.headers['content-disposition']).toMatch(/attachment; filename=/);
+    expect(file.headers['content-security-policy']).toContain("default-src 'none'");
+    await http()
+      .get(`/api/collab/submissions/${sub.body.id}/html`)
+      .set(as('nonMember'))
+      .expect(403);
+
+    await http()
+      .post(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('nonMember'))
+      .send({ milestoneId: ms.body.id, documentId: ids.doc })
+      .expect(403);
+    await http()
+      .post(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('teacher'))
+      .send({ milestoneId: ms.body.id, documentId: ids.doc })
+      .expect(403);
+    const otherProject = await http()
+      .post(`/api/collab/admin/courses/${ids.course}/projects`)
+      .set(as('teacher'))
+      .send({ title: 'Other' })
+      .expect(201);
+    const otherMs = await http()
+      .post(`/api/collab/admin/projects/${otherProject.body.id}/milestones`)
+      .set(as('teacher'))
+      .send({ title: 'X' })
+      .expect(201);
+    await http()
+      .post(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('member'))
+      .send({ milestoneId: otherMs.body.id, documentId: ids.doc })
+      .expect(400);
+
+    const overview = await http()
+      .get(`/api/collab/admin/courses/${ids.course}/groups-overview`)
+      .set(as('teacher'))
+      .expect(200);
+    expect(overview.body[0]).toMatchObject({
+      id: ids.group,
+      name: 'G',
+      submissions: [expect.objectContaining({ milestoneTitle: 'Proposal' })],
+    });
+    expect(overview.body[0].members.map((m: { name: string }) => m.name).sort()).toEqual([
+      'member',
+      'member2',
+    ]);
+  });
+
+  it('workspace data: members write, staff read; dataset previews for CSV and XLSX', async () => {
+    const w = await http()
+      .get(`/api/collab/groups/${ids.group}/workspace`)
+      .set(as('member'))
+      .expect(200);
+    expect(w.body).toMatchObject({
+      access: 'write',
+      group: { id: ids.group },
+      project: { title: 'P' },
+    });
+    const staff = await http()
+      .get(`/api/collab/groups/${ids.group}/workspace`)
+      .set(as('teacher'))
+      .expect(200);
+    expect(staff.body.access).toBe('read');
+    await http().get(`/api/collab/groups/${ids.group}/workspace`).set(as('nonMember')).expect(403);
+
+    const project = await prisma.collabGroup.findUnique({
+      where: { id: ids.group },
+      select: { projectId: true },
+    });
+    const csv = await http()
+      .post(`/api/collab/admin/projects/${project!.projectId}/resources`)
+      .set(as('teacher'))
+      .attach('file', Buffer.from('quarter,revenue\n2026-Q1,100\n2026-Q2,"1,250"\n'), {
+        filename: 'figures.csv',
+        contentType: 'text/csv',
+      })
+      .expect(201);
+    expect(csv.body.kind).toBe('dataset');
+    const pv = await http()
+      .get(`/api/collab/resources/${csv.body.id}/preview`)
+      .set(as('member'))
+      .expect(200);
+    expect(pv.body).toMatchObject({
+      columns: ['quarter', 'revenue'],
+      rows: [
+        ['2026-Q1', '100'],
+        ['2026-Q2', '1,250'],
+      ],
+      totalRows: 2,
+      truncated: false,
+    });
+    await http()
+      .get(`/api/collab/resources/${csv.body.id}/preview`)
+      .set(as('nonMember'))
+      .expect(403);
+
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Data');
+    sheet.addRow(['bucket', 'public']);
+    sheet.addRow(['orders', 'yes']);
+    const xlsx = Buffer.from(await wb.xlsx.writeBuffer());
+    const xr = await http()
+      .post(`/api/collab/admin/projects/${project!.projectId}/resources`)
+      .set(as('teacher'))
+      .attach('file', xlsx, {
+        filename: 'inventory.xlsx',
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      .expect(201);
+    const xp = await http()
+      .get(`/api/collab/resources/${xr.body.id}/preview`)
+      .set(as('member2'))
+      .expect(200);
+    expect(xp.body).toMatchObject({
+      columns: ['bucket', 'public'],
+      rows: [['orders', 'yes']],
+      sheet: 'Data',
+    });
+  });
+
   it('switch off: every document route is 404', async () => {
     delete process.env.COLLAB_ENABLED;
     await http().get(`/api/collab/groups/${ids.group}/documents`).set(as('member')).expect(404);

@@ -1526,6 +1526,33 @@ export const ACTION_CATALOGUE = {
     required: { documentId: 'string', snapshotId: 'string' },
     optional: { groupId: 'string' },
   },
+  /** A project resource or dataset was opened in the workspace viewer. */
+  COLLAB_RESOURCE_OPENED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { resourceId: 'string', kind: 'string' },
+    optional: { groupId: 'string', projectId: 'string', mime: 'string' },
+  },
+  /** A project resource or dataset was downloaded. */
+  COLLAB_RESOURCE_DOWNLOADED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { resourceId: 'string', kind: 'string' },
+    optional: { groupId: 'string', projectId: 'string', mime: 'string' },
+  },
+  /** A group member submitted a document for a milestone. */
+  COLLAB_SUBMISSION_CREATED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { submissionId: 'string', milestoneId: 'string', documentId: 'string' },
+    optional: { groupId: 'string', projectId: 'string' },
+  },
 } satisfies Record<string, ActionSpec>;
 
 export type CatalogueAction = keyof typeof ACTION_CATALOGUE;

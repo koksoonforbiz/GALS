@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-145 platform actions (137 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+148 platform actions (140 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -350,6 +350,9 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `COLLAB_DOC_OPENED` | ACT | client | instant |  | `documentId`: string, `groupId`: string | `projectId`: string, `access`: string |
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VERSION_VIEWED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
+| `COLLAB_RESOURCE_DOWNLOADED` | ACT | client | instant |  | `resourceId`: string, `kind`: string | `groupId`: string, `projectId`: string, `mime`: string |
+| `COLLAB_RESOURCE_OPENED` | ACT | client | instant |  | `resourceId`: string, `kind`: string | `groupId`: string, `projectId`: string, `mime`: string |
+| `COLLAB_SUBMISSION_CREATED` | ACT | client | instant |  | `submissionId`: string, `milestoneId`: string, `documentId`: string | `groupId`: string, `projectId`: string |
 
 ## Library v2 terms not emitted under their own name
 

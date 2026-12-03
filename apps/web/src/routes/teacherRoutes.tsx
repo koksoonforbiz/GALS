@@ -1,5 +1,5 @@
 import type { RouteObject } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { RoleRoute } from '../components/RoleRoute';
 import { TeacherDashboard } from '../pages/teacher/TeacherDashboard';
 import { CoursesPage } from '../pages/teacher/CoursesPage';
@@ -26,6 +26,10 @@ import { AnnouncementsPage } from '../pages/teacher/AnnouncementsPage';
 // Teacher/admin routes, moved verbatim from App.tsx. Only ever mounted by
 // the admin entry; the student bundle must not import this module
 // (enforced by .dependency-cruiser.cjs).
+// Collaborative project course: a group's workspace, read only for staff
+// (docs/collab/DESIGN.md I4). Own lazy chunk.
+const CollabWorkspace = lazy(() => import('../features/collab/workspace/CollabWorkspace'));
+
 function staff(page: ReactNode): ReactNode {
   return <RoleRoute allowedRoles={['teacher', 'admin']}>{page}</RoleRoute>;
 }
@@ -34,6 +38,14 @@ export const teacherRoutes: RouteObject[] = [
   { path: '/teacher', element: staff(<TeacherDashboard />) },
   { path: '/teacher/courses', element: staff(<CoursesPage />) },
   { path: '/teacher/courses/:courseId', element: staff(<CourseBuilderPage />) },
+  {
+    path: '/teacher/collab/:courseId/groups/:groupId',
+    element: staff(
+      <Suspense fallback={null}>
+        <CollabWorkspace backTo={(courseId) => `/teacher/courses/${courseId}`} />
+      </Suspense>,
+    ),
+  },
   { path: '/teacher/studio/:courseId', element: staff(<CourseStudioPage />) },
   { path: '/teacher/courses/:courseId/prompts', element: staff(<PromptSettingsPage />) },
   { path: '/teacher/courses/:courseId/efa', element: staff(<EfaAdminPage />) },

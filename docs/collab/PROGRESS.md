@@ -135,3 +135,23 @@
   - Open questions:
     - Hocuspocus's own Redis extension is not added yet: one collab container is enough for the PoC (load test in Prompt 11).
     - The authorship view uses names each client writes into the document (Y.PermanentUserData); research data uses the server log instead.
+- **2026-12-03, Prompt 5 (workspace layout, milestones and submissions, resource viewer, teacher view).**
+  - What changed:
+    - Workspace in three collapsible panels:
+      - Left: project brief (show or hide), milestones with due date and status, "Submit a document", the group's submissions under each milestone (with Download), resources and datasets, and a placeholder for Sources (Prompt 8).
+      - Centre: document tabs and the shared editor. A resource opens over the editor: PDFs and images in place, CSV and XLSX datasets as a table of the first 50 rows, Download for everything.
+      - Right: tabs for group chat, the private AI assistant and comments, as placeholders until Prompts 6 and 7.
+    - Submissions: a member picks a document for a milestone. The API merges the current state, then in one transaction stores a `submission` snapshot and an append-only `collab_submission` row. Everyone in the group sees it. Submitting again adds a new row, and the latest one counts.
+    - Download is a standalone HTML file of the frozen version: all text escaped, only http, https and mailto links kept, served as an attachment with `nosniff` and a CSP of `default-src 'none'`. The repo has no PDF or DOCX writer (only mammoth, which reads DOCX), so PDF and DOCX export is left for later rather than adding a dependency for the PoC.
+    - Teacher view: the "Collaborative project" tab lists each group with members, documents and latest submissions; "Open (read only)" opens the group's workspace on the staff door at `/teacher/collab/:courseId/groups/:groupId`, using the same workspace chunk with staff tickets (read only, as in Prompt 4).
+    - Capture: `COLLAB_RESOURCE_OPENED`, `COLLAB_RESOURCE_DOWNLOADED`, `COLLAB_SUBMISSION_CREATED`.
+  - New tables and migrations: `20261203160000_collab_submissions` adds the three `ActivityAction` values and the `collab_submission` table (append-only trigger refusing UPDATE and DELETE).
+  - New routes: five PUBLIC routes (workspace, submissions create and list, submission HTML, dataset preview) and one staff route (`groups-overview`); see `docs/two-door/api-classification.md`.
+  - Two-door fix found by `pnpm check:two-door`: the workspace first detected the staff view from the `/teacher/` path, which put a staff path into the student bundle. The staff route now passes the back link as a prop, so the student bundle carries no staff strings.
+  - Verified:
+    - API tests: full suite 105 suites, 974 passed (new: export to JSON and safe HTML, CSV parser, submission access and freezing, workspace and dataset preview, append-only trigger on `collab_submission`).
+    - Browser: `e2e/collab-workspace.e2e.spec.ts` passed: a member writes and submits, the dataset opens as a table, a teammate sees the submission, and the teacher sees it in the overview, then opens the workspace read only (no create, no submit, editor not editable). `collab-editor` and `collab-isolation` (switch on) still pass.
+    - Bundle check: student entry +1,430 bytes, staff entry +2,878 (limit +5,120). Two-door checks pass. Lint passes.
+  - How to test by hand: as in Prompt 4, then on the student door open the group workspace, write something and use "Submit a document" under a milestone; on the staff door open the course, the "Collaborative project" tab and "Open (read only)".
+  - Open questions:
+    - PDF or DOCX download of submissions needs a converter (for example a headless browser or a DOCX writer); HTML opens in Word and prints to PDF from a browser.

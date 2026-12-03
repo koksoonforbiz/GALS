@@ -134,7 +134,10 @@ export type ActivityAction =
   | 'COLLAB_DOC_OPENED'
   | 'COLLAB_DOC_EDIT_BATCH'
   | 'COLLAB_DOC_VERSION_VIEWED'
-  | 'COLLAB_DOC_RESTORED';
+  | 'COLLAB_DOC_RESTORED'
+  | 'COLLAB_RESOURCE_OPENED'
+  | 'COLLAB_RESOURCE_DOWNLOADED'
+  | 'COLLAB_SUBMISSION_CREATED';
 
 export interface ActivityEvent {
   action: ActivityAction;

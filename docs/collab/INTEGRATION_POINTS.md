@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 4 (2026-12-03).
+Status as of Prompt 5 (2026-12-03).
 
 ## In place
 
@@ -23,6 +23,9 @@ Status as of Prompt 4 (2026-12-03).
 | other | `packages/shared/src/user.ts`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/user-management/user-management.service.ts`, `UserManagementPage.tsx` | Password policy fix (not collab; separate commit dfcfdfb, PI decision): 16-character temporary passwords, forced change for a sign-in below the policy, real rule in the reset dialog | Applies to every course on purpose | `temporary-password.spec.ts`, `auth.integration.spec.ts` |
 | I3 | Action enums (`apps/api/prisma/schema.prisma`, `tools/gals-export/prisma/schema.prisma`, `apps/api/src/activity-log/activity-action.enum.ts`, `apps/web/src/lib/activity-log/types.ts`) and `packages/shared/src/action-catalogue.ts` (+ regenerated ACTION_CATALOGUE.md) | four new values `COLLAB_DOC_OPENED`, `COLLAB_DOC_EDIT_BATCH`, `COLLAB_DOC_VERSION_VIEWED`, `COLLAB_DOC_RESTORED` (migration `20261203150000_collab_doc_actions`, `ALTER TYPE ADD VALUE`) | Additive enum values; nothing emits them outside the collab workspace | `apps/api/src/learning-events/catalogue.spec.ts` (catalogue, enums and web union agree; each action has an emitter) |
 | deps | `apps/web/package.json`, `apps/api/package.json`, `apps/collab/package.json`, `pnpm-lock.yaml` | web: `yjs`, `@hocuspocus/provider`, `@tiptap/extension-collaboration` 3.31.3 and `-caret` 3.31.3 (pinned to the repo's Tiptap core 3.31.3; 3.35 needs a newer core), `@tiptap/y-tiptap`, `y-indexeddb`; api: `yjs`; collab: `@hocuspocus/server`, `yjs`, `ws`, `pg`. All MIT | Imported only by the lazy collab chunks and the collab module and service | bundle-size check (entry chunks +1,426 / +2,306 bytes) |
+
+| I6b | `apps/web/src/routes/teacherRoutes.tsx` | one new lazy route `/teacher/collab/:courseId/groups/:groupId` (the group workspace, read only for staff) | New path only; the workspace is the existing lazy `CollabWorkspace` chunk | `e2e/collab-workspace.e2e.spec.ts`; bundle-size check |
+| I3b | Same action enums and catalogue as I3 | three new values `COLLAB_RESOURCE_OPENED`, `COLLAB_RESOURCE_DOWNLOADED`, `COLLAB_SUBMISSION_CREATED` (migration `20261203160000_collab_submissions`, `ALTER TYPE ADD VALUE`, plus the new `collab_submission` table) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts` |
 
 ## Planned (from DESIGN.md section 2)
 
