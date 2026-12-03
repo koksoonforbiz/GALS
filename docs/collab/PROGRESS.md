@@ -205,3 +205,32 @@
     - The API image needs sharp's Linux musl binary. It is installed when the image is built for linux/amd64 on the laptop; check the image build in Prompt 11.
     - Socket.IO falls back to HTTP long-polling if WebSockets are blocked (Imperva), so chat keeps working; live document editing still needs WebSockets.
     - The global API rate limit counts per IP address (existing behaviour). If a whole class reached the server through one address, they would share it. Check the client addresses on lithium before a class session.
+- **2026-12-03, Prompt 7 (private AI assistant and AI provenance).**
+  - What changed:
+    - "My AI assistant" tab: each student has their own conversation per group.
+      - Teammates never see it, on any route. Staff read it on the staff door (member picker, read only). The panel tells students "your teammates cannot see this conversation. Your teachers can."
+      - Grounding: the project brief, the document open in the editor (read only, from the saved state; the student can untick it) and up to five resources the student has opened in this visit (CSV, XLSX, TXT, PDF and DOCX are read; other types are named only). Uses the existing grounding contract, so answers cite `[Source N: ...]`.
+      - Same model path and billing as the lesson assistant: `LlmService.callLlmStructured` on the course teacher's key, through the model registry, with that key's quota and the usage log (`feature = 'collab_assistant'`). Without a key, students see "The AI assistant is not set up for this course yet. Please tell your teacher."
+      - Per-course daily cap: AI questions per student per day (Singapore time), set in the staff "Collaborative project" tab (empty = no extra cap). Refused before any model call.
+    - Each reply has Copy, Insert into document and Share to chat.
+      - Insert puts the reply at the cursor with an "AI text" mark. The mark shows only in the authorship view, as a dashed underline titled "From <name>'s AI assistant".
+      - Typing or pasting inside AI text never carries the mark, so later edits stay attributable to the person who made them (checked with a teammate typing inside the inserted text).
+      - Share posts "From my AI assistant:" plus the reply to the group chat.
+      - Insert and share create a `collab_ai_link` row (method, target document position or chat message, student, time, llm turn id).
+      - Pasting 40+ characters into a document is checked against the student's own replies: normalised text (case, accents, punctuation, spacing, citation labels), exact or contained match, otherwise the share of the pasted text's 5-word shingles found in a reply (match at 0.6 or more). A match creates a `paste_match` link with its similarity. The pasted text is not stored.
+    - Strategy suggestions and the intention tag of the lesson assistant are left out (D16): they point to slide-based learning-strategy activities that the workspace does not have.
+    - Capture: `COLLAB_AI_MESSAGE_SENT`, `COLLAB_AI_REPLY_RECEIVED`, `COLLAB_AI_INSERTED`, `COLLAB_AI_SHARED`, `COLLAB_AI_PASTE_MATCHED` (ids, lengths, counts, similarity; no text).
+  - New tables and migrations: `20261203180000_collab_ai_assistant` adds `collab_ai_conversation`, `collab_ai_message` and `collab_ai_link`, and five `ActivityAction` values. Each reply also writes an `llm_turns` row with `channel = 'collab_assistant'` (D16).
+  - New routes: four PUBLIC student routes and two staff routes; see `docs/two-door/api-classification.md`. No existing LLM code changed (`LlmService` was already exported).
+  - New config: `COLLAB_AI_LOCAL_STUB` (local development only, ignored in production): fixed replies without a model, key or cost, for trying the workspace and for browser tests.
+  - Verified:
+    - API tests: full suite 109 suites, 995 passed. New tests:
+      - `collab-ai.integration.spec.ts` (8): grounded prompt with brief, document and dataset, billed to the teacher's key, turn recorded; privacy (teammate sees an empty conversation, cannot link or paste-match another's reply, non-members and staff refused on student routes, staff read on the staff door); all three link methods; daily cap per student before any model call; no key and failed call (question kept); only the group's documents and resources used; stub ignored in production; switch off returns 404.
+      - `ai-match.spec.ts` (3): normalisation, partial and edited copies, threshold and short pastes.
+    - apps/collab tests: 13 passed.
+    - Browser: `e2e/collab-ai.e2e.spec.ts` passed (stub on). It covers a question with the open document and an opened dataset as sources, insert (AI mark with the author's name; the teammate's typing inside it unmarked), the teammate's empty assistant, share to chat (seen by the teammate), a pasted copy matched, the teacher reading the conversation on the staff door, and the daily cap shown after the teacher sets it. `collab-chat`, `collab-workspace`, `collab-editor` and `collab-isolation` (switch on, prompting-course student) still pass.
+    - Bundle check: student entry +1,454 bytes, staff entry +2,936 (unchanged). Two-door checks pass. Lint passes (warnings only).
+  - How to test by hand: start the API with `COLLAB_AI_LOCAL_STUB=true` (or give the demo teacher an AI key), open the workspace as a demo student, open a resource and a document, then use "My AI assistant".
+  - Open questions:
+    - Real answers need the demo course teacher to have an AI key (or the platform Bedrock credential) on the server. Costs go to that teacher's usage, like the lesson assistant.
+    - The assistant reads the saved document state, which lags live typing by about half a second.

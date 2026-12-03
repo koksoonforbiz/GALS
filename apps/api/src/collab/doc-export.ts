@@ -177,3 +177,14 @@ ${nodeToHtml(opts.body)}
 </html>
 `;
 }
+
+const BLOCK_TYPES = new Set(['paragraph', 'heading', 'listItem', 'blockquote', 'codeBlock']);
+
+/** Plain text of a document (for the AI assistant's context): one line per block. */
+export function nodeToText(node: PmNode): string {
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hardBreak') return '\n';
+  if (node.type === 'collabImage') return `[Image: ${String(node.attrs?.alt ?? 'image')}]\n`;
+  const inner = (node.content ?? []).map(nodeToText).join('');
+  return BLOCK_TYPES.has(node.type) ? `${inner.trimEnd()}\n` : inner;
+}

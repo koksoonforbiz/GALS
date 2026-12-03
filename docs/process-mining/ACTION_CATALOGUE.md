@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-158 platform actions (150 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+163 platform actions (155 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -346,6 +346,11 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 
 | Action | Level | Side | Kind | Text fields | Required metadata | Optional metadata |
 | --- | --- | --- | --- | --- | --- | --- |
+| `COLLAB_AI_INSERTED` | ACT | client | instant |  | `aiMessageId`: string, `documentId`: string | `groupId`: string, `projectId`: string, `llmTurnId`: string, `length`: number |
+| `COLLAB_AI_MESSAGE_SENT` | ACT | client | instant |  | `aiMessageId`: string, `length`: number | `groupId`: string, `projectId`: string, `documentId`: string, `resourceCount`: number |
+| `COLLAB_AI_PASTE_MATCHED` | ACT | client | instant |  | `aiMessageId`: string, `documentId`: string | `groupId`: string, `projectId`: string, `llmTurnId`: string, `similarity`: number, `length`: number |
+| `COLLAB_AI_REPLY_RECEIVED` | ACT | client | instant |  | `aiMessageId`: string, `length`: number | `groupId`: string, `projectId`: string, `llmTurnId`: string, `latencyMs`: number, `citationCount`: number |
+| `COLLAB_AI_SHARED` | ACT | client | instant |  | `aiMessageId`: string, `chatMessageId`: string | `groupId`: string, `projectId`: string, `llmTurnId`: string, `length`: number |
 | `COLLAB_ATTACHMENT_DOWNLOADED` | ACT | client | instant |  | `attachmentId`: string, `mime`: string | `groupId`: string, `sizeBytes`: number |
 | `COLLAB_ATTACHMENT_INSERTED` | ACT | client | instant |  | `attachmentId`: string, `documentId`: string | `groupId`: string, `mime`: string, `sizeBytes`: number |
 | `COLLAB_ATTACHMENT_PINNED` | ACT | client | instant |  | `attachmentId`: string, `mime`: string | `groupId`: string, `sizeBytes`: number |

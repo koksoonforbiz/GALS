@@ -12,8 +12,11 @@ import { useActivityLog } from '../../../lib/activity-log';
 import { COLLAB_COLORS, colorFor } from './collabColors';
 import { addTransaction, emptyWindow, hasEdits } from './editCapture';
 import {
+  AI_INSERT_META,
+  AiSource,
   CollabImage,
   CommentHighlights,
+  positionAnchor,
   commentsKey,
   selectionAnchor,
   threadRange,
@@ -83,6 +86,11 @@ export interface DocEditorApi {
   setThreads: (threads: AnchoredThread[], active: string | null) => void;
   focusThread: (t: AnchoredThread) => boolean;
   insertImage: (attachmentId: string, alt: string) => boolean;
+  /** Insert an AI reply at the cursor, marked as AI text; returns the position anchor, or null. */
+  insertAiText: (
+    text: string,
+    mark: { turnId: string; by: string },
+  ) => { positionRel: string | null } | null;
 }
 
 export interface DocEditorProps {
@@ -90,6 +98,8 @@ export interface DocEditorProps {
   onReady?: (api: DocEditorApi | null) => void;
   /** The member pressed "Comment" with text selected. */
   onCommentRequest?: (anchor: CommentAnchor) => void;
+  /** Text pasted into the document (for AI paste matching), with its position anchor. */
+  onPasteText?: (text: string, positionRel: string | null) => void;
   documentId: string;
   groupId: string;
   courseId: string;
@@ -158,6 +168,7 @@ function DocEditorLive({
   conn,
   onReady,
   onCommentRequest,
+  onPasteText,
 }: DocEditorProps & { conn: Conn }) {
   const { ydoc, provider, pud } = conn;
   const { track } = useActivityLog();
@@ -171,14 +182,26 @@ function DocEditorLive({
   );
   const myColor = colorFor(me.id);
 
+  const pasteRef = useRef(onPasteText);
+  pasteRef.current = onPasteText;
   const editor = useEditor(
     {
       editable: access === 'write',
+      editorProps: {
+        handlePaste: (view, event) => {
+          const text = event.clipboardData?.getData('text/plain') ?? '';
+          if (text.trim().length >= 40 && view.editable && pasteRef.current) {
+            pasteRef.current(text, positionAnchor(view.state, view.state.selection.from));
+          }
+          return false; // the paste itself carries on as normal
+        },
+      },
       extensions: [
         StarterKit.configure({ undoRedo: false }),
         YChange,
         CollabImage,
         CommentHighlights,
+        AiSource,
         Collaboration.configure({
           document: ydoc,
           ySyncOptions: { permanentUserData: pud, colors: COLLAB_COLORS },
@@ -299,6 +322,29 @@ function DocEditorLive({
         editor.commands.setTextSelection(r);
         editor.commands.scrollIntoView();
         return true;
+      },
+      insertAiText: (text, mark) => {
+        if (!editor.isEditable) return null;
+        const positionRel = positionAnchor(editor.state, editor.state.selection.from);
+        const paragraphs = text
+          .split(/\n+/)
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .map((p) => ({
+            type: 'paragraph',
+            content: [{ type: 'text', text: p, marks: [{ type: 'aiSource', attrs: mark }] }],
+          }));
+        if (!paragraphs.length) return null;
+        const ok = editor
+          .chain()
+          .focus()
+          .command(({ tr }) => {
+            tr.setMeta(AI_INSERT_META, true);
+            return true;
+          })
+          .insertContent(paragraphs)
+          .run();
+        return ok ? { positionRel } : null;
       },
       insertImage: (attachmentId, alt) => {
         if (!editor.isEditable) return false;
@@ -447,6 +493,11 @@ function DocEditorLive({
         </button>
       </div>
 
+      <style>
+        {
+          '.collab-authorship .collab-ai-text{border-bottom:1px dashed #7c3aed;background:rgba(124,58,237,.06)}'
+        }
+      </style>
       {hint && (
         <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800">
           {hint}
@@ -479,7 +530,10 @@ function DocEditorLive({
           className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
           data-replay-region={`collab-editor:${documentId}`}
         >
-          <EditorContent editor={editor} className="prose prose-sm max-w-none focus:outline-none" />
+          <EditorContent
+            editor={editor}
+            className={`prose prose-sm max-w-none focus:outline-none ${authorship ? 'collab-authorship' : ''}`}
+          />
         </div>
         {versions && (
           <aside className="w-60 shrink-0 overflow-y-auto border-l border-gray-200 p-3 text-xs">

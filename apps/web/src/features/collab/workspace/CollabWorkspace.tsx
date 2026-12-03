@@ -8,6 +8,7 @@ import DocEditor, { type CommentAnchor, type DocEditorApi } from './DocEditor';
 import ResourceViewer, { type WorkspaceResource } from './ResourceViewer';
 import { downloadSubmission } from './submissionDownload';
 import ChatPanel from './ChatPanel';
+import AiPanel, { AiStaffView } from './AiPanel';
 import CommentsPanel from './CommentsPanel';
 import { useGroupRealtime } from './realtime';
 import type { Attachment, StaffCollabActions } from './chatModel';
@@ -109,6 +110,7 @@ export default function CollabWorkspace({
   const [pinned, setPinned] = useState<Attachment[]>([]);
   const [viewingPinned, setViewingPinned] = useState<Attachment | null>(null);
   const [panelNote, setPanelNote] = useState<string | null>(null);
+  const [opened, setOpened] = useState<Array<{ id: string; title: string }>>([]);
   const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
 
   const load = useCallback(async () => {
@@ -156,6 +158,39 @@ export default function CollabWorkspace({
     setRightOpen(true);
     setRightTab('comments');
   }, []);
+
+  // Pasted text that matches one of this student's AI replies is recorded on the server.
+  const onPasteText = useCallback(
+    (text: string, positionRel: string | null) => {
+      if (!active || ws?.access !== 'write') return;
+      void api
+        .post<{ matched: boolean; aiMessageId?: string; llmTurnId?: string; similarity?: number }>(
+          `/collab/groups/${groupId}/ai/paste-match`,
+          {
+            documentId: active,
+            text: text.slice(0, 50_000),
+            positionRel: positionRel ?? undefined,
+          },
+        )
+        .then((r) => {
+          if (!r.matched || !r.aiMessageId) return;
+          track('COLLAB_AI_PASTE_MATCHED', {
+            courseId,
+            metadata: {
+              aiMessageId: r.aiMessageId,
+              documentId: active,
+              llmTurnId: r.llmTurnId,
+              similarity: r.similarity,
+              length: text.length,
+              groupId,
+              projectId: ws?.project.id,
+            },
+          });
+        })
+        .catch(() => undefined);
+    },
+    [active, ws, groupId, courseId, track],
+  );
 
   const insertImage = (a: Attachment) => {
     if (editorApi?.insertImage(a.id, a.originalName)) {
@@ -225,6 +260,8 @@ export default function CollabWorkspace({
       return;
     }
     track('COLLAB_RESOURCE_OPENED', { courseId, metadata: meta });
+    // The AI assistant may use resources this student has opened.
+    setOpened((cur) => [...cur.filter((x) => x.id !== r.id), { id: r.id, title: r.title }]);
     setViewing(r);
   };
 
@@ -510,6 +547,7 @@ export default function CollabWorkspace({
                 me={{ id: user.id, name: user.name }}
                 onReady={onEditorReady}
                 onCommentRequest={onCommentRequest}
+                onPasteText={onPasteText}
               />
             ) : (
               <p className="p-6 text-sm text-gray-500">
@@ -625,12 +663,21 @@ export default function CollabWorkspace({
             />
           </div>
           {rightTab === 'ai' && (
-            <div
-              className="flex-1 overflow-y-auto p-3 text-xs text-gray-500"
-              data-replay-region="collab-ai"
-            >
-              Your own AI assistant will appear here soon. Your teammates will not see your
-              conversations.
+            <div className="flex min-h-0 flex-1 flex-col" data-replay-region="collab-ai">
+              {canWrite ? (
+                <AiPanel
+                  groupId={groupId}
+                  courseId={courseId}
+                  projectId={ws.project.id}
+                  me={{ id: user.id, name: user.name }}
+                  documentId={active}
+                  documentTitle={docs.find((d) => d.id === active)?.title ?? null}
+                  openedResources={opened}
+                  editor={editorApi}
+                />
+              ) : staffActions ? (
+                <AiStaffView groupId={groupId} staffActions={staffActions} />
+              ) : null}
             </div>
           )}
           {rightTab === 'comments' && (

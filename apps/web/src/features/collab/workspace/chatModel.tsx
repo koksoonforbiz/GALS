@@ -42,6 +42,9 @@ export const EMOJIS = ['👍', '❤️', '😂', '🎉', '🤔', '👀'] as cons
 export interface StaffCollabActions {
   removeMessage: (groupId: string, messageId: string, reason: string) => Promise<unknown>;
   removeAttachment: (groupId: string, attachmentId: string, reason: string) => Promise<unknown>;
+  listAiConversations: (
+    groupId: string,
+  ) => Promise<Array<{ userId: string; name: string; messages: import('./AiPanel').AiMessage[] }>>;
 }
 
 export function formatBytes(n: number): string {

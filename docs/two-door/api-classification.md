@@ -958,6 +958,17 @@ Added in Prompt 6 (2026-12-03): `CollabChatController` (`collab/collab-chat.cont
 
 Staff only, `CollabAdminController` (**private** door): `POST /api/collab/admin/groups/:groupId/messages/:messageId/remove` and `POST /api/collab/admin/groups/:groupId/attachments/:attachmentId/remove` (on request, with a reason: text erased or stored file deleted, row kept, `COLLAB_CONTENT_REMOVED` security event).
 
+Added in Prompt 7 (2026-12-03): `CollabAiController` (`collab/collab-ai.controller.ts`), same class guards, `@Roles('student')`: every route works on the caller's own conversation, so a teammate can never read another member's chat.
+
+| Method | Path                                         | Door       | Notes                                                                                                                                  |
+| ------ | -------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/collab/groups/:groupId/ai`             | **PUBLIC** | The caller's own conversation and today's cap; 60 per minute.                                                                          |
+| POST   | `/api/collab/groups/:groupId/ai/messages`    | **PUBLIC** | Ask: grounded in the brief, the open document and opened resources of the group; course teacher's key; daily cap (429); 10 per minute. |
+| POST   | `/api/collab/ai/links`                       | **PUBLIC** | Record an insert into a group document or a share to the caller's own chat message; another member's reply answers 404.                |
+| POST   | `/api/collab/groups/:groupId/ai/paste-match` | **PUBLIC** | Pasted text matched against the caller's own replies only; creates a `paste_match` link; the text itself is not stored.                |
+
+Staff only, `CollabAdminController` (**private** door): `GET /api/collab/admin/groups/:groupId/ai-conversations` (every member's conversation, read only) and `PATCH /api/collab/admin/courses/:courseId/settings` (`aiDailyCap`).
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |

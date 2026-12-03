@@ -1648,6 +1648,68 @@ export const ACTION_CATALOGUE = {
     required: { threadId: 'string', documentId: 'string' },
     optional: { groupId: 'string' },
   },
+  /** A student asked their private AI assistant (lengths and context counts only). */
+  COLLAB_AI_MESSAGE_SENT: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { aiMessageId: 'string', length: 'number' },
+    optional: {
+      groupId: 'string',
+      projectId: 'string',
+      documentId: 'string',
+      resourceCount: 'number',
+    },
+  },
+  /** The private AI assistant replied. */
+  COLLAB_AI_REPLY_RECEIVED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { aiMessageId: 'string', length: 'number' },
+    optional: {
+      groupId: 'string',
+      projectId: 'string',
+      llmTurnId: 'string',
+      latencyMs: 'number',
+      citationCount: 'number',
+    },
+  },
+  /** A student inserted an AI reply into a shared document. */
+  COLLAB_AI_INSERTED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { aiMessageId: 'string', documentId: 'string' },
+    optional: { groupId: 'string', projectId: 'string', llmTurnId: 'string', length: 'number' },
+  },
+  /** A student shared an AI reply to the group chat. */
+  COLLAB_AI_SHARED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { aiMessageId: 'string', chatMessageId: 'string' },
+    optional: { groupId: 'string', projectId: 'string', llmTurnId: 'string', length: 'number' },
+  },
+  /** Text pasted into a document matched one of the student's own AI replies. */
+  COLLAB_AI_PASTE_MATCHED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { aiMessageId: 'string', documentId: 'string' },
+    optional: {
+      groupId: 'string',
+      projectId: 'string',
+      llmTurnId: 'string',
+      similarity: 'number',
+      length: 'number',
+    },
+  },
 } satisfies Record<string, ActionSpec>;
 
 export type CatalogueAction = keyof typeof ACTION_CATALOGUE;

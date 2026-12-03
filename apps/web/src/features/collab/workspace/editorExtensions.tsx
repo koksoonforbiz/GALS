@@ -1,5 +1,5 @@
-import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/react';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
+import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/react';
+import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import {
   absolutePositionToRelativePosition,
@@ -202,3 +202,95 @@ export const CommentHighlights = Extension.create({
     ];
   },
 });
+
+/** Transaction meta set by "Insert into document": the only way AI text gets its mark. */
+export const AI_INSERT_META = 'collabAiInsert';
+
+/** Ranges (in the final document) that a list of local transactions inserted. */
+function insertedRanges(transactions: readonly Transaction[]): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  transactions.forEach((t, j) => {
+    const remote = (t.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)
+      ?.isChangeOrigin;
+    if (!t.docChanged || remote || t.getMeta(AI_INSERT_META)) return;
+    t.steps.forEach((step, i) => {
+      step.getMap().forEach((_os, _oe, ns, ne) => {
+        if (ne <= ns) return;
+        let from = ns;
+        let to = ne;
+        const rest = t.mapping.slice(i + 1);
+        from = rest.map(from, 1);
+        to = rest.map(to, -1);
+        for (const later of transactions.slice(j + 1)) {
+          from = later.mapping.map(from, 1);
+          to = later.mapping.map(to, -1);
+        }
+        if (to > from) ranges.push([from, to]);
+      });
+    });
+  });
+  return ranges;
+}
+
+/**
+ * Text inserted from the student's AI assistant (Prompt 7). Shown subtly in
+ * the authorship view ("From <name>'s AI assistant"). The mark is only ever
+ * added by "Insert into document": anything a person types or pastes inside
+ * AI text has the mark removed, so later edits stay attributable to them.
+ */
+export const AiSource = Mark.create({
+  name: 'aiSource',
+  inclusive: false,
+  addAttributes() {
+    return { turnId: { default: null }, by: { default: null } };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-ai-turn]' }];
+  },
+  renderHTML({ mark }) {
+    return [
+      'span',
+      {
+        'data-ai-turn': mark.attrs.turnId ?? '',
+        class: 'collab-ai-text',
+        title: mark.attrs.by
+          ? `From ${String(mark.attrs.by)}'s AI assistant`
+          : 'From an AI assistant',
+      },
+      0,
+    ];
+  },
+  addProseMirrorPlugins() {
+    const markName = this.name;
+    return [
+      new Plugin({
+        key: new PluginKey('collabAiSourceGuard'),
+        appendTransaction(transactions, _old, state) {
+          const type = state.schema.marks[markName];
+          if (!type) return null;
+          let tr: Transaction | null = null;
+          for (const [from, to] of insertedRanges(transactions)) {
+            if (to > state.doc.content.size || !state.doc.rangeHasMark(from, to, type)) continue;
+            tr = (tr ?? state.tr).removeMark(from, to, type);
+          }
+          return tr;
+        },
+      }),
+    ];
+  },
+});
+
+/** Encoded Yjs relative position of a document position (for provenance links). */
+export function positionAnchor(state: EditorState, pos: number): string | null {
+  const ys = ySyncPluginKey.getState(state);
+  if (!ys?.binding || ys.snapshot) return null;
+  try {
+    return toB64(
+      Y.encodeRelativePosition(
+        absolutePositionToRelativePosition(pos, ys.type, ys.binding.mapping),
+      ),
+    );
+  } catch {
+    return null;
+  }
+}

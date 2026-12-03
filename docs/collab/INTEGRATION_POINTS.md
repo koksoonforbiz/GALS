@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 6 (2026-12-03).
+Status as of Prompt 7 (2026-12-03).
 
 ## In place
 
@@ -33,9 +33,13 @@ Status as of Prompt 6 (2026-12-03).
 | config | `docker-compose.collab.yml`, `docs/two-door/config-inventory.md` | `COLLAB_REDIS_URL` (optional, collab container), `COLLAB_ALLOW_UNSCANNED` (local development only) | Only in the collab overlay; unset keeps today's behaviour | n/a |
 | deps | `apps/api/package.json` (`sharp` 0.34, Apache-2.0), `apps/collab/package.json` (`socket.io`, `@socket.io/redis-adapter`, `ioredis`; dev `socket.io-client`; all MIT), `apps/web/package.json` (`@tiptap/pm` 3.31.3, MIT, already installed through Tiptap, now direct so the editor can add a plugin) | `sharp` is loaded only by the collab attachments service; web pieces only in the lazy workspace chunk | bundle-size check |
 
+| I8 | `LlmService` (`rag/llm.service.ts`), `buildGroundedMessages` and `GROUNDING_CONTRACT` (`rag/shared/grounded-prompt.ts`) | Used by the new `CollabAiService`. No change was needed: `RagModule` already exports `LlmService` (CollabModule already imports `RagModule`), and the prompt builder is a plain function | No existing file changed | full API suite |
+| I8b | `llm_turns` (existing table) | collab assistant replies add rows with `channel = 'collab_assistant'` | New rows only, in collab courses; the lesson assistant writes `learning_assistant` and nothing reads collab rows outside exports | `collab-ai.integration.spec.ts` |
+| I3d | Same action enums and catalogue as I3 | five new actions `COLLAB_AI_MESSAGE_SENT`, `_REPLY_RECEIVED`, `_INSERTED`, `_SHARED`, `_PASTE_MATCHED` (migration `20261203180000_collab_ai_assistant`, plus three `collab_ai_*` tables) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts` |
+| config | `docs/two-door/config-inventory.md` | `COLLAB_AI_LOCAL_STUB` (local development only) | Ignored when `NODE_ENV=production` | `collab-ai.integration.spec.ts` |
+
 ## Planned (from DESIGN.md section 2)
 
 | # | File | Prompt | Proof to add |
 |---|---|---|---|
-| I8 | Export `LlmService` and the grounded-prompt builder | 7 | existing LLM tests unchanged |
 | I9 | `useWebcamRecording.ts`, `useSessionReplayRecorder.ts` (collab-only overrides) | 9 | regression test: defaults for an existing course |

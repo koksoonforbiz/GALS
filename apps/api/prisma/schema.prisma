@@ -382,6 +382,11 @@ enum ActivityAction {
   COLLAB_COMMENT_CREATED
   COLLAB_COMMENT_REPLIED
   COLLAB_COMMENT_RESOLVED
+  COLLAB_AI_MESSAGE_SENT
+  COLLAB_AI_REPLY_RECEIVED
+  COLLAB_AI_INSERTED
+  COLLAB_AI_SHARED
+  COLLAB_AI_PASTE_MATCHED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4293,10 +4298,11 @@ model CollabGroup {
   members   CollabGroupMember[]
   documents CollabDocument[]
 
-  submissions  CollabSubmission[]
-  chatMessages CollabChatMessage[]
-  chatReads    CollabChatRead[]
-  attachments  CollabAttachment[]
+  submissions           CollabSubmission[]
+  chatMessages          CollabChatMessage[]
+  chatReads             CollabChatRead[]
+  attachments           CollabAttachment[]
+  collabAiConversations CollabAiConversation[]
 
   @@index([projectId])
   @@map("collab_group")
@@ -4573,4 +4579,75 @@ model CollabComment {
 
   @@index([threadId, createdAt])
   @@map("collab_comment")
+}
+
+/// A student's private AI assistant in one group (Prompt 7). Teammates never
+/// see it; staff read it on the staff door. One per student per group.
+model CollabAiConversation {
+  id        String      @id @default(uuid()) @db.Uuid
+  courseId  String      @map("course_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  groupId   String      @map("group_id") @db.Uuid
+  group     CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  messages CollabAiMessage[]
+
+  @@unique([userId, groupId])
+  @@index([courseId])
+  @@map("collab_ai_conversation")
+}
+
+/// Questions and replies of the private assistant (DESIGN.md D16: kept here
+/// rather than in chatbot_messages, which feeds the lesson chatbot's history
+/// and review screens). Each reply also has an llm_turns row
+/// (channel 'collab_assistant') with the same id as llm_turn_id.
+model CollabAiMessage {
+  id               String               @id @default(uuid()) @db.Uuid
+  conversationId   String               @map("conversation_id") @db.Uuid
+  conversation     CollabAiConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  /// 'user' | 'assistant'
+  role             String
+  content          String
+  /// Sources the reply could cite: [{ label, kind, id }]
+  citations        Json?
+  llmTurnId        String?              @unique @map("llm_turn_id") @db.Uuid
+  /// Context sent with the question: the open document and opened resources.
+  documentId       String?              @map("document_id") @db.Uuid
+  resourceIds      String[]             @map("resource_ids") @db.Uuid
+  model            String?
+  promptTokens     Int?                 @map("prompt_tokens")
+  completionTokens Int?                 @map("completion_tokens")
+  latencyMs        Int?                 @map("latency_ms")
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz
+
+  links CollabAiLink[]
+
+  @@index([conversationId, createdAt])
+  @@map("collab_ai_message")
+}
+
+/// AI output moved into group work: inserted into a document, shared to the
+/// chat, or pasted into a document and matched to one of the student's own
+/// replies (method 'insert' | 'share' | 'paste_match').
+model CollabAiLink {
+  id            String          @id @default(uuid()) @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  aiMessageId   String          @map("ai_message_id") @db.Uuid
+  aiMessage     CollabAiMessage @relation(fields: [aiMessageId], references: [id], onDelete: Restrict)
+  /// llm_turns.id of the reply (no foreign key, DESIGN.md D1)
+  llmTurnId     String          @map("llm_turn_id") @db.Uuid
+  /// 'document' | 'chat'
+  target        String
+  documentId    String?         @map("document_id") @db.Uuid
+  positionRel   Bytes?          @map("position_rel")
+  chatMessageId String?         @map("chat_message_id") @db.Uuid
+  method        String
+  similarity    Float?          @db.Real
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@index([llmTurnId])
+  @@index([aiMessageId])
+  @@map("collab_ai_link")
 }

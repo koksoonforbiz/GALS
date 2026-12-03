@@ -23,6 +23,7 @@ import { CollabEnabledGuard } from './collab.guards';
 import { CollabStaffGuard } from './collab-staff.guard';
 import { CollabChatService } from './collab-chat.service';
 import { CollabAttachmentsService } from './collab-attachments.service';
+import { CollabAiService } from './collab-ai.service';
 
 interface StaffReq {
   user: { id: string; role: string };
@@ -31,6 +32,7 @@ interface StaffReq {
 
 const title = z.string().trim().min(1).max(200);
 const RemoveContent = z.object({ reason: z.string().trim().min(3).max(500) });
+const Settings = z.object({ aiDailyCap: z.number().int().min(1).max(1000).nullable() });
 const CreateCourse = z.object({ title, description: z.string().max(5000).optional() });
 const SetFlag = z.object({
   flag: z.enum(COLLAB_FLAGS as [CollabFlag, ...CollabFlag[]]),
@@ -81,6 +83,7 @@ export class CollabAdminController {
     private readonly flags: CollabFlagsService,
     private readonly chat: CollabChatService,
     private readonly attachments: CollabAttachmentsService,
+    private readonly ai: CollabAiService,
   ) {}
 
   @Post('courses')
@@ -246,5 +249,22 @@ export class CollabAdminController {
     @Body(new ZodValidationPipe(RemoveContent)) dto: z.infer<typeof RemoveContent>,
   ) {
     return this.attachments.staffRemove(groupId, attachmentId, req.user, dto.reason);
+  }
+
+  /** Every member's private AI conversation in the group (staff door only). */
+  @Get('groups/:groupId/ai-conversations')
+  @UseGuards(CollabStaffGuard)
+  async aiConversations(@Param('groupId', new ParseUUIDPipe()) groupId: string) {
+    return { conversations: await this.ai.staffConversations(groupId) };
+  }
+
+  /** Course settings: AI questions per student per day (null = no extra cap). */
+  @Patch('courses/:courseId/settings')
+  @UseGuards(CollabStaffGuard)
+  settings(
+    @Param('courseId', new ParseUUIDPipe()) courseId: string,
+    @Body(new ZodValidationPipe(Settings)) dto: z.infer<typeof Settings>,
+  ) {
+    return this.ai.setDailyCap(courseId, dto.aiDailyCap);
   }
 }

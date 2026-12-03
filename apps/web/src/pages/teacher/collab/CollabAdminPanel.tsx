@@ -56,6 +56,7 @@ interface Project {
 interface Overview {
   course: { id: string; title: string };
   flags: Record<string, boolean>;
+  config?: { aiDailyCap: number | null } | null;
   students: Person[];
   projects: Project[];
 }
@@ -149,6 +150,8 @@ export default function CollabAdminPanel({ courseId }: { courseId: string }) {
           ))}
         </div>
       </section>
+
+      <AiCapSetting courseId={courseId} current={data.config?.aiDailyCap ?? null} run={run} />
 
       <GroupsOverview courseId={courseId} />
 
@@ -595,6 +598,54 @@ function GroupsOverview({ courseId }: { courseId: string }) {
           </tbody>
         </table>
       )}
+    </section>
+  );
+}
+
+/** Per-student daily cap for the private AI assistant (Prompt 7). Empty = no extra cap. */
+function AiCapSetting({
+  courseId,
+  current,
+  run,
+}: {
+  courseId: string;
+  current: number | null;
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+}) {
+  const [value, setValue] = useState(current === null ? '' : String(current));
+  useEffect(() => setValue(current === null ? '' : String(current)), [current]);
+  const parsed = value.trim() === '' ? null : Number(value);
+  const valid = parsed === null || (Number.isInteger(parsed) && parsed >= 1 && parsed <= 1000);
+  return (
+    <section className="rounded-lg border border-gray-200 p-4" data-testid="collab-ai-cap-setting">
+      <h3 className="mb-1 text-sm font-semibold text-gray-900">AI assistant</h3>
+      <p className="mb-2 text-xs text-gray-500">
+        Questions each student may ask their private AI assistant per day (Singapore time). Leave
+        empty for no limit beyond your API key&apos;s own limits.
+      </p>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          min={1}
+          max={1000}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-label="AI questions per student per day"
+          className="w-28 rounded border border-gray-300 px-2 py-1 text-sm"
+        />
+        <button
+          type="button"
+          disabled={!valid || parsed === current}
+          onClick={() =>
+            void run(() =>
+              api.patch(`/collab/admin/courses/${courseId}/settings`, { aiDailyCap: parsed }),
+            )
+          }
+          className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-40"
+        >
+          Save
+        </button>
+      </div>
     </section>
   );
 }

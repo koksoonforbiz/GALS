@@ -11,4 +11,10 @@ export const staffCollabActions: StaffCollabActions = {
     api.post(`/collab/admin/groups/${groupId}/messages/${messageId}/remove`, { reason }),
   removeAttachment: (groupId, attachmentId, reason) =>
     api.post(`/collab/admin/groups/${groupId}/attachments/${attachmentId}/remove`, { reason }),
+  listAiConversations: async (groupId) =>
+    (
+      await api.get<{
+        conversations: Awaited<ReturnType<StaffCollabActions['listAiConversations']>>;
+      }>(`/collab/admin/groups/${groupId}/ai-conversations`)
+    ).conversations,
 };
