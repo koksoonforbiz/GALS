@@ -156,10 +156,13 @@ export default function CollabCourseHome({ courseId }: { courseId: string }) {
                 </li>
               ))}
             </ul>
-            <p className="mt-4 rounded bg-blue-50 p-3 text-xs text-blue-800">
-              Your group workspace (shared documents, group chat and your own AI assistant) will
-              open here soon.
-            </p>
+            <Link
+              to={`/student/collab/${courseId}/groups/${group.id}`}
+              className="mt-4 block rounded-lg bg-blue-600 px-3 py-2 text-center text-sm font-medium text-white hover:bg-blue-700"
+              data-testid="collab-open-workspace"
+            >
+              Open group workspace
+            </Link>
           </section>
 
           <section

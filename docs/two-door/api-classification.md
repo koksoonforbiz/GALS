@@ -911,6 +911,18 @@ Added in Prompt 3 (2026-12-03):
 | POST   | `/api/collab/admin/groups/:groupId/members`         | Add or move an enrolled student (closes the open membership elsewhere in the project).                  |
 | DELETE | `/api/collab/admin/groups/:groupId/members/:userId` | Close the membership (`left_at`); never deleted.                                                        |
 
+Added in Prompt 4 (2026-12-03): `CollabDocsController` (`collab/collab-docs.controller.ts`), class guards `CollabEnabledGuard, JwtAuthGuard, RolesGuard`, `@Roles('student', 'teacher', 'admin')`; access checked in `CollabDocsService` (students: current group member and enrolled, read and write; course teacher and admins: read only).
+
+| Method | Path                                                     | Door       | Notes                                                                                                                                                                                |
+| ------ | -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/collab/groups/:groupId/documents`                  | **PUBLIC** | Documents of the group plus `access` (write or read).                                                                                                                                |
+| POST   | `/api/collab/groups/:groupId/documents`                  | **PUBLIC** | New document (students who are members only).                                                                                                                                        |
+| POST   | `/api/collab/documents/:documentId/ticket`               | **PUBLIC** | 5-minute HS256 ticket for apps/collab (`COLLAB_TICKET_SECRET`); staff tickets are read-only and refused on the public door; 503 when the secret is not set; throttled 60 per minute. |
+| GET    | `/api/collab/documents/:documentId/state`                | **PUBLIC** | Latest snapshot merged with later updates (read-only fallback when apps/collab is down).                                                                                             |
+| GET    | `/api/collab/documents/:documentId/versions`             | **PUBLIC** | Snapshot list.                                                                                                                                                                       |
+| GET    | `/api/collab/documents/:documentId/versions/:snapshotId` | **PUBLIC** | One snapshot's state.                                                                                                                                                                |
+| GET    | `/api/collab/documents/:documentId/authors`              | **PUBLIC** | Yjs client id to member name.                                                                                                                                                        |
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |
@@ -919,4 +931,4 @@ Added in Prompt 3 (2026-12-03):
 | `/collab/rt`                      | Socket.IO (Prompt 6)  | Group chat, presence                              | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API                 |
 | `/collab/health`, `/collab/ready` | apps/collab           | Liveness, readiness (503 while the switch is off) | both                                                    | none                                       |
 
-Until Prompts 4 and 6, apps/collab refuses every WebSocket upgrade with 404. `pnpm check:two-door` runs `scripts/two-door/check-collab-paths.mjs` for this wiring (the route-coverage check sees HTTP controllers only).
+Since Prompt 4, `/collab/doc` is live (Hocuspocus 4, tickets verified in apps/collab); `/collab/rt` stays refused until Prompt 6. `pnpm check:two-door` runs `scripts/two-door/check-collab-paths.mjs` for this wiring (the route-coverage check sees HTTP controllers only).

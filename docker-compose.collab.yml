@@ -14,6 +14,8 @@ services:
   api:
     environment:
       COLLAB_ENABLED: ${COLLAB_ENABLED:-false}
+      # Signs the 5-minute tickets apps/collab accepts (DESIGN.md D10).
+      COLLAB_TICKET_SECRET: ${COLLAB_TICKET_SECRET:-}
 
   collab:
     build:
@@ -22,6 +24,12 @@ services:
     environment:
       COLLAB_ENABLED: ${COLLAB_ENABLED:-false}
       PORT: "4100"
+      # Same database as the api; apps/collab writes only collab_ tables.
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      COLLAB_TICKET_SECRET: ${COLLAB_TICKET_SECRET:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - local-dev
       - internal-net

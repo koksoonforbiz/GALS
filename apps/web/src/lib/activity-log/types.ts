@@ -129,7 +129,12 @@ export type ActivityAction =
   | 'RESUME_ANSWERED'
   | 'SESSION_REFLECTION_SUBMITTED'
   | 'ANNOUNCEMENT_VIEWED'
-  | 'ANNOUNCEMENT_ACKNOWLEDGED';
+  | 'ANNOUNCEMENT_ACKNOWLEDGED'
+  // Collaborative project course, shared documents.
+  | 'COLLAB_DOC_OPENED'
+  | 'COLLAB_DOC_EDIT_BATCH'
+  | 'COLLAB_DOC_VERSION_VIEWED'
+  | 'COLLAB_DOC_RESTORED';
 
 export interface ActivityEvent {
   action: ActivityAction;

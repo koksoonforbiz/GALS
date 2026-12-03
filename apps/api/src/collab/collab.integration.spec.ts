@@ -8,6 +8,7 @@ import request from 'supertest';
 import { PrismaService } from '../prisma';
 import { createTestApp, cleanDatabase } from '../test/setup';
 import { CollabConfigService } from './collab-config.service';
+import { wipeCollabTables } from './test-helpers';
 
 const PASSWORD = 'Collab-Test-Pass-1!';
 
@@ -50,7 +51,7 @@ describe('CollabModule (integration)', () => {
   afterAll(async () => {
     if (before === undefined) delete process.env.COLLAB_ENABLED;
     else process.env.COLLAB_ENABLED = before;
-    await prisma.collabCourseConfig.deleteMany({});
+    await wipeCollabTables(prisma);
     await cleanDatabase(prisma);
     await app.close();
   });

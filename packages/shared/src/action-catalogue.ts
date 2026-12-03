@@ -1476,6 +1476,56 @@ export const ACTION_CATALOGUE = {
     surface: 'D Cross-cutting (announcements)',
     required: { announcementId: 'string', kind: 'string' },
   },
+  // Collaborative project course, shared documents (docs/collab/DESIGN.md
+  // section 7). Ids, counts and lengths only: document text lives in the
+  // collab tables (collab_doc_update), never in the event stream.
+  /** A shared document tab was opened in the group workspace. */
+  COLLAB_DOC_OPENED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { documentId: 'string', groupId: 'string' },
+    optional: { projectId: 'string', access: 'string' },
+  },
+  /** Editing summary for every 10 s of editing in a shared document. */
+  COLLAB_DOC_EDIT_BATCH: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'interval',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: {
+      documentId: 'string',
+      groupId: 'string',
+      charsInserted: 'number',
+      charsDeleted: 'number',
+    },
+    optional: {
+      ownCharsDeleted: 'number',
+      othersCharsDeleted: 'number',
+      blocksTouched: 'number',
+      windowMs: 'number',
+      projectId: 'string',
+    },
+  },
+  /** An earlier version of a shared document was opened (read-only). */
+  COLLAB_DOC_VERSION_VIEWED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { documentId: 'string', snapshotId: 'string' },
+    optional: { groupId: 'string' },
+  },
+  /** An earlier version was restored (as new, logged edits). */
+  COLLAB_DOC_RESTORED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { documentId: 'string', snapshotId: 'string' },
+    optional: { groupId: 'string' },
+  },
 } satisfies Record<string, ActionSpec>;
 
 export type CatalogueAction = keyof typeof ACTION_CATALOGUE;

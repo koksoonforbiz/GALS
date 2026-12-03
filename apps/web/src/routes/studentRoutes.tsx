@@ -21,6 +21,7 @@ import { KnowledgeTestPage } from '../pages/student/knowledge/KnowledgeTestPage'
 // Collaborative project course (docs/collab/DESIGN.md section 6): its own lazy
 // chunk, fetched only when a collab route is opened.
 const CollabCourseStub = lazy(() => import('../features/collab/CollabCourseStub'));
+const CollabWorkspace = lazy(() => import('../features/collab/workspace/CollabWorkspace'));
 
 // Student routes, moved verbatim from App.tsx. Wrappers (RoleRoute,
 // BiometricsWrapper) are unchanged; see docs/two-door/route-table.md.
@@ -49,6 +50,14 @@ export const studentRoutes: RouteObject[] = [
   { path: '/student/catalog', element: student(<CatalogPage />) },
   { path: '/student/courses', element: student(<MyCoursesPage />) },
   { path: '/student/courses/:courseId', element: studentBiometric(<StudentCourseViewPage />) },
+  {
+    path: '/student/collab/:courseId/groups/:groupId',
+    element: student(
+      <Suspense fallback={null}>
+        <CollabWorkspace />
+      </Suspense>,
+    ),
+  },
   {
     path: '/student/collab/:courseId',
     element: student(

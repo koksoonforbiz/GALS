@@ -189,6 +189,12 @@ export enum ActivityAction {
   // Announcements (maintenance, incidents): explains gaps in a session.
   ANNOUNCEMENT_VIEWED = 'ANNOUNCEMENT_VIEWED',
   ANNOUNCEMENT_ACKNOWLEDGED = 'ANNOUNCEMENT_ACKNOWLEDGED',
+
+  // Collaborative project course, shared documents (docs/collab/DESIGN.md section 7).
+  COLLAB_DOC_OPENED = 'COLLAB_DOC_OPENED',
+  COLLAB_DOC_EDIT_BATCH = 'COLLAB_DOC_EDIT_BATCH',
+  COLLAB_DOC_VERSION_VIEWED = 'COLLAB_DOC_VERSION_VIEWED',
+  COLLAB_DOC_RESTORED = 'COLLAB_DOC_RESTORED',
 }
 
 /**

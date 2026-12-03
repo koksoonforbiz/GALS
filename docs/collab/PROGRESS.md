@@ -96,3 +96,42 @@
   - Open questions:
     - Teacher-uploaded images are not yet stripped of metadata (sharp arrives with chat attachments in Prompt 6).
     - Only one open group per student per project is enforced, in the service rather than by a database index (Prisma cannot express a partial unique index).
+- **2026-12-03, Prompt 4 (collaboration service and the live shared editor).**
+  - What changed:
+    - apps/collab (Hocuspocus 4 at `/collab/doc`):
+      - Accepts only API tickets: HS256, `COLLAB_TICKET_SECRET`, 5 minutes, room `doc:<documentId>`. Staff tickets are read-only.
+      - Every incoming update is appended to `collab_doc_update` with the ticket's user, session id and Yjs client id: batched, retried on failure, never dropped.
+      - `collab_doc_client` maps Yjs clients to users (first seen wins; conflicts logged).
+      - Snapshots every 500 updates, every 10 minutes of activity, and on unload.
+      - Garbage collection off, so history and authorship stay available.
+      - Limits: 256 KB per update, 600 updates per minute per connection, 5 MB per document.
+      - Graceful shutdown flushes pending writes. Readiness checks the database.
+      - Postgres through `pg` (D11); `ws` socket wiring written for Hocuspocus 4 (D12).
+    - API: document list and create, tickets (503 when the secret is missing), read-only state (snapshot merged with later updates), versions, authors.
+    - Web: group workspace route `/student/collab/:courseId/groups/:groupId` (lazy chunk; "Open group workspace" on the course home) with document tabs, "New document" and a Tiptap editor bound to Yjs, including:
+      - live cursors with names and stable colours, and presence avatars;
+      - "Show authorship" (text coloured by author through the Yjs snapshot view) and version history (view read-only; restore as new, logged edits);
+      - y-indexeddb for offline edits;
+      - connection status: connected, saving, offline (keeps editing locally) or paused (read-only latest saved version when the live service cannot be reached).
+    - Capture: `COLLAB_DOC_OPENED`, `COLLAB_DOC_EDIT_BATCH` (every 10 s of editing: characters inserted and deleted, own versus teammates' deleted text, blocks touched; counts only), `COLLAB_DOC_VERSION_VIEWED`, `COLLAB_DOC_RESTORED`.
+  - New tables and migrations:
+    - `20261203140000_collab_documents`: `collab_document`, `collab_doc_update` (bigserial, append-only trigger refusing UPDATE and DELETE), `collab_doc_snapshot`, `collab_doc_client`.
+    - `20261203150000_collab_doc_actions`: four `ActivityAction` values.
+  - New routes: seven PUBLIC routes under `/api/collab/groups/:groupId/documents` and `/api/collab/documents/:documentId/*`. The WebSocket `/collab/doc` is now live; `/collab/rt` stays refused until Prompt 6.
+  - New config: `COLLAB_TICKET_SECRET` (32+ characters; root `.env`, passed to the api and collab containers by `docker-compose.collab.yml`). The collab container also gets `DATABASE_URL` and now depends on postgres.
+  - Dependency pin: `@tiptap/extension-collaboration` and `-caret` are pinned to 3.31.3, the repo's Tiptap core. Version 3.35 imports a function the pinned core lacks and broke the dev build.
+  - Verified:
+    - API tests: collab and catalogue suites 30 passed (5 new document tests: access, tickets including staff read-only and refused on the public door, 503 without a secret, merged fallback state, append-only trigger, switch off returns 404). Full suite: see the commit.
+    - apps/collab tests: 7 passed (tickets including forged, expired, wrong audience and `none`; the writer stores under the ticket user, flags forged client ids and keeps a failed batch).
+    - Live test on the real test database: three Hocuspocus clients converge, every update is logged with its author, a reload matches, forged and wrong-room tickets are refused, and a read-only viewer's edits are not stored.
+    - Browser:
+      - `e2e/collab-editor.e2e.spec.ts` passed: three demo students type at once and their documents converge; presence shows 3; one goes offline, edits, reconnects, and the others receive the text; a student of another group sees "This workspace belongs to another group." and gets 403 for a ticket.
+      - With the collab service stopped, the editor turns read-only with the "Live editing is paused" message.
+    - Bundle check: student entry +1,426 bytes, staff entry +2,306 (limit +5,120). Yjs, Hocuspocus and the collaboration extensions are in the lazy `CollabWorkspace` chunk.
+  - How to test by hand:
+    1. Set the same `COLLAB_TICKET_SECRET` for the api and apps/collab, and `COLLAB_ENABLED=true`.
+    2. Start the API, apps/collab (`node src/server.ts` with `DATABASE_URL`) and Vite (`GALS_COLLAB_TARGET`).
+    3. Sign in as two demo students of the same group, open the workspace and type in both.
+  - Open questions:
+    - Hocuspocus's own Redis extension is not added yet: one collab container is enough for the PoC (load test in Prompt 11).
+    - The authorship view uses names each client writes into the document (Y.PermanentUserData); research data uses the server log instead.

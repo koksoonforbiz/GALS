@@ -363,6 +363,12 @@ enum ActivityAction {
   SESSION_REFLECTION_SUBMITTED
   ANNOUNCEMENT_VIEWED
   ANNOUNCEMENT_ACKNOWLEDGED
+
+  // Collaborative project course, shared documents (docs/collab/DESIGN.md section 7).
+  COLLAB_DOC_OPENED
+  COLLAB_DOC_EDIT_BATCH
+  COLLAB_DOC_VERSION_VIEWED
+  COLLAB_DOC_RESTORED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4268,7 +4274,8 @@ model CollabGroup {
   createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz
   archivedAt DateTime?     @map("archived_at") @db.Timestamptz
 
-  members CollabGroupMember[]
+  members   CollabGroupMember[]
+  documents CollabDocument[]
 
   @@index([projectId])
   @@map("collab_group")
@@ -4319,4 +4326,75 @@ model CollabDemoAccount {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("collab_demo_account")
+}
+
+/// A shared document of a group (live editing through apps/collab).
+model CollabDocument {
+  id           String      @id @default(uuid()) @db.Uuid
+  groupId      String      @map("group_id") @db.Uuid
+  group        CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  title        String
+  /// 'proposal' | 'analysis' | 'report' | 'other'
+  kind         String      @default("other")
+  createdBy    String?     @map("created_by") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  archivedAt   DateTime?   @map("archived_at") @db.Timestamptz
+  lastUpdateAt DateTime?   @map("last_update_at") @db.Timestamptz
+
+  updates   CollabDocUpdate[]
+  snapshots CollabDocSnapshot[]
+  clients   CollabDocClient[]
+
+  @@index([groupId])
+  @@map("collab_document")
+}
+
+/// Append-only Yjs update log: the research instrument for authorship
+/// (DESIGN.md section 5). user_id comes from the server-verified ticket, not
+/// from the client. A trigger refuses UPDATE and DELETE.
+model CollabDocUpdate {
+  id          BigInt         @id @default(autoincrement())
+  documentId  String         @map("document_id") @db.Uuid
+  document    CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  userId      String         @map("user_id") @db.Uuid
+  sessionId   String?        @map("session_id") @db.Uuid
+  /// First Yjs client id in the update (0 for a delete-only update).
+  yjsClientId BigInt         @map("yjs_client_id")
+  update      Bytes
+  byteLen     Int            @map("byte_len")
+  serverTs    DateTime       @default(now()) @map("server_ts") @db.Timestamptz
+
+  @@index([documentId, id])
+  @@index([userId, serverTs])
+  @@map("collab_doc_update")
+}
+
+/// Compacted document state for fast loading; the update log is kept in full.
+model CollabDocSnapshot {
+  id            String         @id @default(uuid()) @db.Uuid
+  documentId    String         @map("document_id") @db.Uuid
+  document      CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  /// Y.encodeStateAsUpdate of the document after update up_to_update_id.
+  state         Bytes
+  upToUpdateId  BigInt         @map("up_to_update_id")
+  /// 'auto' | 'unload' | 'restore' | 'submission'
+  reason        String         @default("auto")
+  createdBy     String?        @map("created_by") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([documentId, upToUpdateId])
+  @@map("collab_doc_snapshot")
+}
+
+/// Which user each Yjs client id belongs to (first seen wins; conflicts are logged).
+model CollabDocClient {
+  id          String         @id @default(uuid()) @db.Uuid
+  documentId  String         @map("document_id") @db.Uuid
+  document    CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  yjsClientId BigInt         @map("yjs_client_id")
+  userId      String         @map("user_id") @db.Uuid
+  firstSeenAt DateTime       @default(now()) @map("first_seen_at") @db.Timestamptz
+
+  @@unique([documentId, yjsClientId])
+  @@map("collab_doc_client")
 }

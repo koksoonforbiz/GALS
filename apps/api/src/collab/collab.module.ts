@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { RagModule } from '../rag/rag.module';
 import { CollabAdminController } from './collab-admin.controller';
+import { CollabDocsController } from './collab-docs.controller';
+import { CollabDocsService } from './collab-docs.service';
 import { CollabAdminService } from './collab-admin.service';
 import { CollabFlagsService } from './collab-flags.service';
 import { CollabHomeService } from './collab-home.service';
@@ -17,12 +19,13 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
 @Module({
   // RagModule only for MalwareScanService (resource uploads); Prisma and Blob are global.
   imports: [RagModule],
-  controllers: [CollabController, CollabAdminController],
+  controllers: [CollabController, CollabAdminController, CollabDocsController],
   providers: [
     CollabConfigService,
     CollabFlagsService,
     CollabAdminService,
     CollabHomeService,
+    CollabDocsService,
     CollabEnabledGuard,
     CollabAccessGuard,
     CollabStaffGuard,

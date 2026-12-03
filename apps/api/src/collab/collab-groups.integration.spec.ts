@@ -8,19 +8,9 @@ import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma';
 import { createTestApp, cleanDatabase } from '../test/setup';
 import { seedCollabDemo, DEMO_STUDENT_LOGINS, DEMO_TEACHER_LOGIN } from './demo-seed';
+import { wipeCollabTables as wipeCollab } from './test-helpers';
 
 const PASSWORD = 'Collab-Test-Pass-1!';
-
-async function wipeCollab(prisma: PrismaService) {
-  await prisma.collabGroupMember.deleteMany({});
-  await prisma.collabGroup.deleteMany({});
-  await prisma.collabMilestone.deleteMany({});
-  await prisma.collabResource.deleteMany({});
-  await prisma.collabProject.deleteMany({});
-  await prisma.collabDemoAccount.deleteMany({});
-  await prisma.collabCourseConfig.deleteMany({});
-  await prisma.courseFeatureFlag.deleteMany({});
-}
 
 describe('Collab course set-up, groups and demo seed (integration)', () => {
   let app: INestApplication;

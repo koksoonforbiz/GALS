@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-141 platform actions (133 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+145 platform actions (137 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -341,6 +341,15 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `BATTERY_LOCK_BLOCKED` | SYS | server | instant |  | `attemptId`: string, `feature`: string |  |
 | `BATTERY_OPENED` | REF | client | interval |  | `attemptId`: string, `form`: string, `items`: number, `resumed`: boolean, `role`: string |  |
 | `BATTERY_SUBMITTED` | REF | server | interval |  | `attemptId`: string, `flags`: object, `form`: string, `ihlty`: number, `omitted`: number, `role`: string | `activeMs`: number, `declaration`: string |
+
+## K Collaborative project course workspace (/student/collab)
+
+| Action | Level | Side | Kind | Text fields | Required metadata | Optional metadata |
+| --- | --- | --- | --- | --- | --- | --- |
+| `COLLAB_DOC_EDIT_BATCH` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `charsInserted`: number, `charsDeleted`: number | `ownCharsDeleted`: number, `othersCharsDeleted`: number, `blocksTouched`: number, `windowMs`: number, `projectId`: string |
+| `COLLAB_DOC_OPENED` | ACT | client | instant |  | `documentId`: string, `groupId`: string | `projectId`: string, `access`: string |
+| `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
+| `COLLAB_DOC_VERSION_VIEWED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 
 ## Library v2 terms not emitted under their own name
 
