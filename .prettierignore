@@ -21,3 +21,7 @@ docs/assessment
 
 # Generated (packages/shared/scripts/gen-action-catalogue.ts)
 docs/process-mining/ACTION_CATALOGUE.md
+
+# Collaborative project course docs: route globs like /api/collab/* and
+# collab_* names must stay literal (prettier rewrites them). Never reformat.
+docs/collab
