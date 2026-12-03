@@ -29,8 +29,9 @@ interface CollabRequest {
  *   - the course must be an enabled collab course, else 404 (not revealed);
  *   - students need an ACTIVE enrolment, else 403;
  *   - teachers only for their own course, admins any.
- * Group membership and collab consent are added with their tables (Prompt 3);
- * see docs/collab/DESIGN.md section 8.
+ * Group membership is added with its table (Prompt 3). Consent comes from the
+ * study consent form, as for the prompting course (DESIGN.md D9, decision
+ * 2026-12-03), so there is no in-app consent check here.
  */
 @Injectable()
 export class CollabAccessGuard implements CanActivate {

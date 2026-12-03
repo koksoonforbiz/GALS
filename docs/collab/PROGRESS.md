@@ -39,3 +39,4 @@
     3. Insert a `collab_course_config` row with `enabled = true` for a test course: the stub appears (allow 30 s for the cache).
   - Rollback: `COLLAB_ENABLED=false` (or drop `GALS_COLLAB=1`) and stop the collab container; the migration only added an unused table.
   - Open questions: as in Prompt 1, plus whether staging may be started on lithium (needs the same go-ahead as a deploy; disk is tight).
+- **2026-12-03, decision (PI): keep the consent form setting as it is.** Collab courses use the study consent form like the prompting course (`TEXT_CONSENT_IN_APP` stays off). DESIGN.md D9 updated: no in-app collab consent screen and no `collab_consent` table (26 tables now); `CollabAccessGuard` has no consent check. The study consent form must cover collab data; wording to be confirmed with the ethics committee. CONTEXT.md ("Data protection", first bullet) is superseded on this point by D9.

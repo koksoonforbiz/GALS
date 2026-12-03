@@ -22,7 +22,7 @@ Where CONTEXT.md is not workable as written, the smallest alternative:
 | D6 | Photos have metadata removed | `sharp` is not a dependency today | Add `sharp` (Apache-2.0, prebuilt binaries) to the API image only; images are re-encoded with metadata stripped before MinIO. Built off-server like every image. |
 | D7 | Staff routes "private-door only" under `/api/collab/admin/*` | The nginx allowlist works by prefix | Student door: `/api/collab/` proxied **except** `/api/collab/admin/` (404), mirroring the existing `/api/battery/` vs `/api/battery-admin/` pattern. |
 | D8 | Course flags `collab_*` with defaults (contribution and voice off) | `CourseFlagsService.flags()` defaults every flag to **on** and accepts only the closed `LEARNER_PROMPTS` list (Zod enum on PATCH) | Store collab flags as ordinary append-only rows in the existing `course_feature_flags` table with the `collab_` prefix (no schema change). The existing service already ignores flags outside its list, so it is untouched. A `CollabFlagsService` reads them with collab defaults (meeting log, group probes, peer rating on; show contribution, voice off); staff set them through `/api/collab/admin/courses/:id/flags`. |
-| D9 | Collab courses require the in-app text-capture consent | On lithium `TEXT_CONSENT_IN_APP` is unset: consent comes from the study form, `text_capture_consents` is not written, and switching the global variable on would change the prompting course | A new `collab_consent` table (course, user, consent text version, accepted, decided_at; append-only, latest wins), written by the collab consent screen. `CollabAccessGuard` requires an accepted row for the current text version. The global switch and `text_capture_consents` stay as they are. |
+| D9 | Collab courses require the in-app text-capture consent | On lithium `TEXT_CONSENT_IN_APP` is unset: consent comes from the study form, and switching the global variable on would change the prompting course | **Decision 2026-12-03 (PI): keep the consent form setting as it is.** Collab courses use the study consent form like the prompting course: no in-app consent screen, no `collab_consent` table, and the workspace is not gated on an in-app decision. The study consent form must cover collab data (shared documents, chat, attachments, own AI chats, paste sources, sensing); confirm the wording with the ethics committee. An in-app collab consent can be added later as its own table without touching the global switch. |
 | D10 | apps/collab authenticates with the existing JWT and checks membership | The API's socket auth (`WsAuthService`) also re-checks account state (active, no forced password change, MFA enrolment) and the door; duplicating those rules in a second service invites drift | The browser asks the API for a **collab ticket** (`POST /api/collab/tickets`, behind the full guard chain: JWT, account state, enrolment, membership, consent). The ticket is a JWT signed with a separate `COLLAB_TICKET_SECRET`, 5-minute expiry, claims `{ userId, courseId, groupId, room, access: 'write' or 'read' }`. apps/collab only verifies the ticket; the provider fetches a fresh one on every reconnect, and apps/collab closes connections whose ticket is older than 15 minutes, so a removed member is out within minutes. All access rules stay in one place (the API). |
 
 ---
@@ -114,7 +114,6 @@ Retention: all collab rows are research data, kept for the life of the study and
 | `collab_probe_response` | Group goal, progress check, milestone reflection | `group_id`, `user_id`, `kind`, `milestone_id null`, `answers jsonb`, `affordance_id null` | idx (group_id, kind, created_at) |
 | `collab_meeting_log` | "Did your group meet outside GALS?" | `group_id`, `user_id`, `session_id`, `met bool`, `how text null`, `minutes int null`, `decided text null` | idx (group_id, created_at) |
 | `collab_peer_rating` | Peer and self ratings at milestones | `milestone_id` FK, `group_id` FK, `rater_id`, `ratee_id`, `contribution`, `quality`, `communication`, `reliability` (1 to 5), `comment text null` | unique (milestone_id, rater_id, ratee_id) |
-| `collab_consent` | Collab text-capture consent (D9) | `course_id`, `user_id`, `text_version`, `accepted bool`, `decided_at` | idx (course_id, user_id, decided_at). Append-only; latest wins. |
 | `collab_demo_account` | Demo accounts, excluded from exports | `user_id` (unique), `label`, `created_at` | unique (user_id) |
 | `collab_ext_copy_event` | Copy events from the optional extension (stub table in Prompt 8, used in Prompt 14) | `user_id`, `page_url`, `page_title`, `text_len`, `text_hash`, `shingles bigint[]`, `copied_at` | idx (user_id, copied_at) |
 
@@ -198,7 +197,7 @@ Each is added end to end (Prisma `ActivityAction` enum via `ALTER TYPE ADD VALUE
 | Route or path | Door | Guard |
 |---|---|---|
 | `GET /api/collab/health` | public | none (returns only `{ enabled }`) |
-| `/api/collab/*` (student) | public | `CollabEnabledGuard` (404 when off) → JWT → `CollabAccessGuard` (enrolled ACTIVE in an enabled collab course; group member for group resources; consent given) |
+| `/api/collab/*` (student) | public | `CollabEnabledGuard` (404 when off) → JWT → `CollabAccessGuard` (enrolled ACTIVE in an enabled collab course; group member for group resources) |
 | `/api/collab/admin/*` | private only (404 on the student door) | JWT → teacher of the course or admin |
 | `wss /collab/doc`, `wss /collab/rt` | public | JWT + membership in apps/collab; staff read-only only with the private-door header |
 | `POST /api/collab/ext/copy-events` (Prompt 14) | public | extension token scoped to copy events, rate-limited |
@@ -216,7 +215,7 @@ Each is added end to end (Prisma `ActivityAction` enum via `ALTER TYPE ADD VALUE
 3. **Bundle growth.** The student entry chunk is 2.86 MB and monolithic. Collab code must stay behind `React.lazy`; the size check guards it.
 4. **Shared Redis.** Mitigated with a separate logical database and prefix (D5); still one Redis process.
 5. **Prisma client in two services.** apps/collab must use the same schema version as the API image; both images are built from the same commit (deploy rule).
-6. **Text consent.** The existing consent decision is per course and may be collected on the study form (`study-consent-form`). Collab courses require the in-app consent with a collab text; the guard checks it. Confirm wording with the ethics committee.
+6. **Text consent.** Decision 2026-12-03: collab courses keep the study consent form, like the prompting course (D9). The form's wording must cover collab data; confirm with the ethics committee.
 7. **Demo accounts and MFA.** Demo students follow the real policy; with `MFA_REQUIRED_ROLES` including student on the server, each demo student must enrol TOTP on first sign-in. Fine for the demo; the Playwright test uses a test secret only in the test environment.
 8. **Tiptap licences.** Collaboration and collaboration-cursor extensions are MIT; Pro extensions (comments, history) are not used; comments and version history are built in-house.
 9. **Load.** 30 groups × 4 students is modest for one Hocuspocus process; the load test in Prompt 11 confirms.
@@ -231,7 +230,7 @@ Each is added end to end (Prisma `ActivityAction` enum via `ALTER TYPE ADD VALUE
 
 - **Baseline** (Prompt 2): full API jest suite, Playwright unit specs, e2e specs with a local stack, recorded in `docs/collab/BASELINE.md`; every prompt compares against it.
 - **Isolation tests** (one per integration point): with `COLLAB_ENABLED=false`, and with it true but the course not configured, the touched code path returns exactly what it returned before (snapshot or behaviour assertion).
-- **Guards:** signed out, student of another course, enrolled non-member, member without consent, staff on the student door: each refused with the right status.
+- **Guards:** signed out, student of another course, enrolled non-member, staff on the student door: each refused with the right status.
 - **Bundle-size check:** fails if the student or staff entry chunk grows more than 5 KB over the recorded baseline.
 - **Real-time:** three browser contexts editing at once converge; offline edits merge; non-member cannot connect; collab container stopped mid-edit (no loss after restart).
 - **Authorship:** fixture update logs with known per-user inserted, deleted, integration and surviving counts.
