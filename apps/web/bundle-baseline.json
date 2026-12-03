@@ -1,0 +1,10 @@
+{
+  "note": "Entry-chunk sizes before the collaborative project course (docs/collab/CONTEXT.md, isolation contract 5). check-bundle-size.mjs fails if an entry chunk grows by more than limitBytes. Re-record only with a deliberate decision.",
+  "recordedAt": "2026-12-03",
+  "commit": "0c1e9fa",
+  "limitBytes": 5120,
+  "entries": {
+    "dist-student": 2856325,
+    "dist-admin": 3996148
+  }
+}

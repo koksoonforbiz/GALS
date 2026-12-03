@@ -874,3 +874,22 @@ The six stream routes (cursor, clicks, scroll, keystrokes, visibility, clipboard
 | POST   | `/api/battery-admin/adjudication/:responseId`           | teacher, admin | JwtAuthGuard,RolesGuard | private | Adjudicator's 0–3 score (not one of the two raters).                                                                                         |
 | GET    | `/api/battery-admin/courses/:courseId/agreement`        | teacher, admin | JwtAuthGuard,RolesGuard | private | Exact / within-1 agreement and quadratic κ, overall and per item.                                                                            |
 | GET    | `/api/battery-admin/courses/:courseId/export/:file.csv` | teacher, admin | JwtAuthGuard,RolesGuard | private | Phase 5: `responses`, `assignments`, `evidence`, `qmatrix`, `kcmap`, `edges`; pseudonymised, research-consent filtered; owner or admin only. |
+
+## Collaborative project course (2026-12-03, `docs/collab/DESIGN.md`)
+
+`CollabController` (`collab/collab.controller.ts`). Every route sits behind `CollabEnabledGuard`: **404 unless `COLLAB_ENABLED=true`** (default false). Course routes also need `CollabAccessGuard`: the course must have an enabled `collab_course_config` row (else 404), students an ACTIVE enrolment, teachers their own course, admins any. Allowlist: `location ^~ /api/collab/`; `location ^~ /api/collab/admin/` returns 404 on the student door (staff routes, from Prompt 3).
+
+| Method | Path                                    | Roles                   | Guards                                                          | Door       | Notes                                                              |
+| ------ | --------------------------------------- | ----------------------- | --------------------------------------------------------------- | ---------- | ------------------------------------------------------------------ |
+| GET    | `/api/collab/health`                    | none                    | CollabEnabledGuard                                              | **PUBLIC** | `{ enabled: true }`; 404 when off (the web reads that as off).     |
+| GET    | `/api/collab/courses/:courseId/context` | student, teacher, admin | CollabEnabledGuard, JwtAuthGuard, RolesGuard, CollabAccessGuard | **PUBLIC** | `{ courseId, collab: true }`; 404 for a course that is not collab. |
+
+**WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
+
+| Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |
+| --------------------------------- | --------------------- | ------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ |
+| `/collab/doc`                     | Hocuspocus (Prompt 4) | Shared documents                                  | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API (DESIGN.md D10) |
+| `/collab/rt`                      | Socket.IO (Prompt 6)  | Group chat, presence                              | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API                 |
+| `/collab/health`, `/collab/ready` | apps/collab           | Liveness, readiness (503 while the switch is off) | both                                                    | none                                       |
+
+Until Prompts 4 and 6, apps/collab refuses every WebSocket upgrade with 404. `pnpm check:two-door` runs `scripts/two-door/check-collab-paths.mjs` for this wiring (the route-coverage check sees HTTP controllers only).

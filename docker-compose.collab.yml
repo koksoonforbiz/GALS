@@ -1,0 +1,38 @@
+# ============================================================================
+# Collaborative project course overlay (docs/collab/DESIGN.md section 4).
+#
+# deploy/scripts/twodoor.sh adds this file ONLY when GALS_COLLAB=1 (in the
+# door env file or the environment). Without it the stack is exactly the
+# existing two-door stack: the api never sees COLLAB_ENABLED (so it is false)
+# and there is no collab container. nginx answers /collab/ with 404 when the
+# container is absent (deploy/nginx/snippets/collab.conf).
+#
+# Rollback: COLLAB_ENABLED=false, then `twodoor.sh <env> stop collab` (or
+# drop GALS_COLLAB=1); nothing else depends on the collab container.
+# ============================================================================
+services:
+  api:
+    environment:
+      COLLAB_ENABLED: ${COLLAB_ENABLED:-false}
+
+  collab:
+    build:
+      context: .
+      dockerfile: apps/collab/Dockerfile
+    environment:
+      COLLAB_ENABLED: ${COLLAB_ENABLED:-false}
+      PORT: "4100"
+    networks:
+      - local-dev
+      - internal-net
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4100/collab/health > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s

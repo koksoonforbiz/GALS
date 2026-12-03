@@ -33,6 +33,7 @@ export interface DoorBuildOptions {
 const apiTarget =
   process.env.GALS_API_TARGET ??
   (process.env.DOCKER_ENV === '1' ? 'http://api:3000' : 'http://localhost:3000');
+const collabTarget = process.env.GALS_COLLAB_TARGET ?? 'http://localhost:4100';
 const minioTarget = process.env.DOCKER_ENV === '1' ? 'http://minio:9000' : 'http://localhost:9000';
 
 /** Rename the built HTML entry (e.g. student.html) to index.html. */
@@ -116,6 +117,13 @@ export function createDoorConfig(door: Door, build: DoorBuildOptions): UserConfi
         },
         '/socket.io': {
           target: apiTarget,
+          changeOrigin: true,
+          ws: true,
+        },
+        // Collaborative project course real-time service (apps/collab).
+        // Only reached when a collab page opens a connection.
+        '/collab': {
+          target: collabTarget,
           changeOrigin: true,
           ws: true,
         },

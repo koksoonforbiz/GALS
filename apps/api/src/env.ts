@@ -51,6 +51,12 @@ const EnvSchema = z.object({
     .url('BLOB_STORAGE_PUBLIC_ENDPOINT must be a valid URL if provided')
     .optional()
     .describe('Public URL for blob storage (optional, for pre-signed URLs)'),
+  COLLAB_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .describe(
+      'Collaborative project course (docs/collab/CONTEXT.md). false: every /api/collab route is 404 and no collab UI shows',
+    ),
   ALLOWED_ORIGINS: z
     .string()
     .default('http://localhost:5173')

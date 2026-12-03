@@ -73,6 +73,14 @@ const FORBIDDEN = [
   ['rail making', 'task construct name'],
 ];
 
+// Exact strings that contain a forbidden needle but are public by design.
+// Keep this list short and documented.
+const ALLOWED_CONTAINING = {
+  // GET /api/collab/health is a public route (api-classification.md,
+  // "Collaborative project course"); it is not the admin /health page.
+  '/health': ['/collab/health'],
+};
+
 if (!existsSync(DIST)) {
   console.error(`dist-student not found at ${DIST} — run \`pnpm --filter @ats/web build:student\` first`);
   process.exit(2);
@@ -92,6 +100,14 @@ for (const file of files) {
   for (const [needle, why] of FORBIDDEN) {
     let idx = text.indexOf(needle);
     while (idx !== -1) {
+      const allowed = (ALLOWED_CONTAINING[needle] ?? []).some((ok) => {
+        const at = idx - ok.indexOf(needle);
+        return at >= 0 && text.startsWith(ok, at);
+      });
+      if (allowed) {
+        idx = text.indexOf(needle, idx + needle.length);
+        continue;
+      }
       hits++;
       const start = Math.max(0, idx - 60);
       const end = Math.min(text.length, idx + needle.length + 60);

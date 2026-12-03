@@ -1,5 +1,5 @@
 import type { RouteObject } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { RoleRoute } from '../components/RoleRoute';
 import { BiometricsWrapper } from '../components/student/BiometricsWrapper';
 import { StudentDashboard } from '../pages/student/StudentDashboard';
@@ -17,6 +17,10 @@ import { ChatHistoryPage } from '../pages/student/ChatHistoryPage';
 import { PuzzlesPage } from '../pages/student/puzzles/PuzzlesPage';
 import { BatteryPage } from '../pages/student/battery/BatteryPage';
 import { KnowledgeTestPage } from '../pages/student/knowledge/KnowledgeTestPage';
+
+// Collaborative project course (docs/collab/DESIGN.md section 6): its own lazy
+// chunk, fetched only when a collab route is opened.
+const CollabCourseStub = lazy(() => import('../features/collab/CollabCourseStub'));
 
 // Student routes, moved verbatim from App.tsx. Wrappers (RoleRoute,
 // BiometricsWrapper) are unchanged; see docs/two-door/route-table.md.
@@ -45,6 +49,14 @@ export const studentRoutes: RouteObject[] = [
   { path: '/student/catalog', element: student(<CatalogPage />) },
   { path: '/student/courses', element: student(<MyCoursesPage />) },
   { path: '/student/courses/:courseId', element: studentBiometric(<StudentCourseViewPage />) },
+  {
+    path: '/student/collab/:courseId',
+    element: student(
+      <Suspense fallback={null}>
+        <CollabCourseStub />
+      </Suspense>,
+    ),
+  },
   // Attention and memory puzzles: studentWebcam(): webcam recorded and kept on,
   // no eye tracking; screen + DOM in the gentle replay mode (notice v2,
   // docs/EF_battery_v2/CONSENT_NOTICE.md).

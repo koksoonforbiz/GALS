@@ -50,7 +50,17 @@ Which flows use it (all through `/s3/`): recording segment uploads (`POST /api/r
 
 ## 5. Environment variables the API validates (`apps/api/src/env.ts`)
 
-`NODE_ENV`, `PORT`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `BLOB_STORAGE_ENDPOINT`, `BLOB_STORAGE_BUCKET`, `BLOB_STORAGE_ACCESS_KEY`, `BLOB_STORAGE_SECRET_KEY`, `BLOB_STORAGE_REGION` (default `us-east-1`), `BLOB_STORAGE_PUBLIC_ENDPOINT` (optional, unused), `ALLOWED_ORIGINS`, `SMTP_HOST/PORT/USER/PASS/FROM`. Read elsewhere via `ConfigService` (not in the schema): `ENCRYPTION_KEY`, `ENV_MASTER_KEY`, `LLM_DAILY_COST_CAP_USD`, `AWS_BEARER_TOKEN`, `AWS_REGION`, `CLAMAV_HOST/PORT`, `POSTGRES_APP_PASSWORD`, `MFA_REQUIRED_ROLES`, `BEDROCK_GUARDRAIL_ID/VERSION`. None of these embed a public hostname. The `.env` encryption path (`scripts/decrypt-env-boot.js`) is opt-in and unaffected.
+`NODE_ENV`, `PORT`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `BLOB_STORAGE_ENDPOINT`, `BLOB_STORAGE_BUCKET`, `BLOB_STORAGE_ACCESS_KEY`, `BLOB_STORAGE_SECRET_KEY`, `BLOB_STORAGE_REGION` (default `us-east-1`), `BLOB_STORAGE_PUBLIC_ENDPOINT` (optional, unused), `ALLOWED_ORIGINS`, `SMTP_HOST/PORT/USER/PASS/FROM`, `COLLAB_ENABLED` (default `false`; collaborative project course, see below). Read elsewhere via `ConfigService` (not in the schema): `ENCRYPTION_KEY`, `ENV_MASTER_KEY`, `LLM_DAILY_COST_CAP_USD`, `AWS_BEARER_TOKEN`, `AWS_REGION`, `CLAMAV_HOST/PORT`, `POSTGRES_APP_PASSWORD`, `MFA_REQUIRED_ROLES`, `BEDROCK_GUARDRAIL_ID/VERSION`. None of these embed a public hostname. The `.env` encryption path (`scripts/decrypt-env-boot.js`) is opt-in and unaffected.
+
+### Collaborative project course (`docs/collab/`)
+
+| Variable             | Where                                                                                       | Default                 | Effect                                                                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COLLAB_ENABLED`     | root `.env`; reaches the api and collab containers only through `docker-compose.collab.yml` | `false`                 | `false`: every `/api/collab` route is 404 and the web shows no collab UI. `true`: collab routes answer for courses with an enabled `collab_course_config` row.                              |
+| `GALS_COLLAB`        | `deploy/.env.twodoor.<env>` or the shell                                                    | unset                   | `1`: `twodoor.sh` adds `docker-compose.collab.yml` (collab container, 1 GB memory limit, and `COLLAB_ENABLED` passed to the api). Unset: the compose command is exactly the existing stack. |
+| `GALS_COLLAB_TARGET` | dev shell only                                                                              | `http://localhost:4100` | Vite dev proxy target for `/collab` (WebSocket).                                                                                                                                            |
+
+Rollback: set `COLLAB_ENABLED=false` and `up -d api`, or stop the collab container; nothing else depends on it.
 
 ## 6. Current Docker topology (dev) and the production baseline
 

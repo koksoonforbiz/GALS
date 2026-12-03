@@ -87,3 +87,4 @@ deploy/certs/*
 !deploy/certs/.gitkeep
 deploy/.env.twodoor.local
 deploy/.env.twodoor.l40
+deploy/.env.twodoor.staging

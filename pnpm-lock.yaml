@@ -257,6 +257,15 @@ importers:
         specifier: ^5.5.0
         version: 5.9.3
 
+  apps/collab:
+    devDependencies:
+      '@types/node':
+        specifier: ^20.14.0
+        version: 20.19.30
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@ats/shared':

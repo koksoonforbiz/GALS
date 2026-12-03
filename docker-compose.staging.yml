@@ -1,0 +1,16 @@
+# ============================================================================
+# Staging project for lithium (docs/collab/STAGING.md). deploy/scripts/
+# twodoor.sh adds this file only when GALS_STAGING=1 (set in
+# deploy/.env.twodoor.staging). Together with COMPOSE_PROJECT_NAME=gals-staging
+# it gives a second, isolated copy of the stack:
+#   - networks renamed, so staging containers never join the live
+#     `local-dev` / `internal-net` networks (where `api` would collide);
+#   - volumes are per project (gals-staging_postgres_data, ...), so staging
+#     starts with an empty database and never touches live data;
+#   - door ports come from the staging door env file (loopback only).
+# ============================================================================
+networks:
+  local-dev:
+    name: gals-staging-local-dev
+  internal-net:
+    name: gals-staging-internal-net

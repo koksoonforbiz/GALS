@@ -79,6 +79,7 @@ server {
 
     include /etc/nginx/gals/snippets/public-api-allowlist.conf;
     include /etc/nginx/gals/snippets/socket-io.conf;
+    include /etc/nginx/gals/snippets/collab.conf;
     include /etc/nginx/gals/snippets/s3-proxy.conf;
     include /etc/nginx/gals/snippets/spa-static.conf;
 }
@@ -110,6 +111,7 @@ server {
         include /etc/nginx/gals/snippets/proxy-api.conf;
     }
     include /etc/nginx/gals/snippets/socket-io.conf;
+    include /etc/nginx/gals/snippets/collab.conf;
     include /etc/nginx/gals/snippets/s3-proxy.conf;
     include /etc/nginx/gals/snippets/spa-static.conf;
 }

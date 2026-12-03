@@ -4185,3 +4185,30 @@ model BatteryKcEvidence {
   @@index([studyId, kcId])
   @@map("battery_kc_evidence")
 }
+
+// ─── Collaborative project course (docs/collab/DESIGN.md) ─────────────────
+// New tables only, prefixed collab_. References to existing tables are plain
+// uuid columns with no foreign key and no Prisma relation (DESIGN.md D1), so
+// no existing model changes and nothing cascades across the boundary.
+
+/// A course is a collaborative project course only if it has a row here with
+/// enabled = true (isolation contract 1). Course-level collab settings.
+model CollabCourseConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  courseId           String   @unique @map("course_id") @db.Uuid
+  enabled            Boolean  @default(false)
+  /// Version of the collab consent text students must accept (DESIGN.md D9).
+  consentTextVersion String?  @map("consent_text_version")
+  attachmentMaxMb    Int      @default(20) @map("attachment_max_mb")
+  /// Per-student daily AI turn cap for the private assistant (null = no extra cap).
+  aiDailyCap         Int?     @map("ai_daily_cap")
+  /// Workspace webcam bitrate override in kbit/s (null = today's default).
+  webcamKbps         Int?     @map("webcam_kbps")
+  /// Workspace replay snapshots: null or 'default' = today's behaviour, 'lean' = every 10 s.
+  snapshotMode       String?  @map("snapshot_mode")
+  createdBy          String?  @map("created_by") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("collab_course_config")
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@ats/collab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Collaborative project course real-time service (docs/collab/DESIGN.md section 4). Prompt 2: health endpoints only.",
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=ExperimentalWarning --test src/server.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "typescript": "^5.5.0"
+  }
+}
