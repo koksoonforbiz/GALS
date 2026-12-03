@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 5 (2026-12-03).
+Status as of Prompt 6 (2026-12-03).
 
 ## In place
 
@@ -26,6 +26,12 @@ Status as of Prompt 5 (2026-12-03).
 
 | I6b | `apps/web/src/routes/teacherRoutes.tsx` | one new lazy route `/teacher/collab/:courseId/groups/:groupId` (the group workspace, read only for staff) | New path only; the workspace is the existing lazy `CollabWorkspace` chunk | `e2e/collab-workspace.e2e.spec.ts`; bundle-size check |
 | I3b | Same action enums and catalogue as I3 | three new values `COLLAB_RESOURCE_OPENED`, `COLLAB_RESOURCE_DOWNLOADED`, `COLLAB_SUBMISSION_CREATED` (migration `20261203160000_collab_submissions`, `ALTER TYPE ADD VALUE`, plus the new `collab_submission` table) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts` |
+
+| I3c | Same action enums and catalogue as I3, plus `SecurityEventType` | ten new actions `COLLAB_CHAT_MESSAGE_SENT`, `_EDITED`, `_DELETED`, `COLLAB_ATTACHMENT_UPLOADED`, `_DOWNLOADED`, `_PINNED`, `_INSERTED`, `COLLAB_COMMENT_CREATED`, `_REPLIED`, `_RESOLVED`; security event `COLLAB_CONTENT_REMOVED` (migration `20261203170000_collab_chat_comments`, `ALTER TYPE ADD VALUE`, plus six new `collab_*` tables) | Additive enum values; emitted only from the collab workspace and the collab staff routes | `catalogue.spec.ts`; `collab-chat.integration.spec.ts` |
+| I12 | `apps/api/src/rag/shared/malware-scan.service.ts` | new method `scanBufferStrict` that reports clean, infected, unavailable or error | `scanBuffer` and its environment rule are unchanged; only collab attachments call the new method (to fail closed) | full API suite (existing upload tests unchanged); `collab-chat.integration.spec.ts` |
+| I6c | `apps/web/src/routes/teacherRoutes.tsx`, new `pages/teacher/collab/staffCollabActions.ts` | the staff workspace route passes the removal actions as a prop | Staff tree only; keeps `/collab/admin/` out of the student bundle | `pnpm check:two-door`; `e2e/collab-chat.e2e.spec.ts` |
+| config | `docker-compose.collab.yml`, `docs/two-door/config-inventory.md` | `COLLAB_REDIS_URL` (optional, collab container), `COLLAB_ALLOW_UNSCANNED` (local development only) | Only in the collab overlay; unset keeps today's behaviour | n/a |
+| deps | `apps/api/package.json` (`sharp` 0.34, Apache-2.0), `apps/collab/package.json` (`socket.io`, `@socket.io/redis-adapter`, `ioredis`; dev `socket.io-client`; all MIT), `apps/web/package.json` (`@tiptap/pm` 3.31.3, MIT, already installed through Tiptap, now direct so the editor can add a plugin) | `sharp` is loaded only by the collab attachments service; web pieces only in the lazy workspace chunk | bundle-size check |
 
 ## Planned (from DESIGN.md section 2)
 

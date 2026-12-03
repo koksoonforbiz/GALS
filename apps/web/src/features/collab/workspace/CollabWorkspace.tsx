@@ -4,16 +4,20 @@ import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useActivityLog } from '../../../lib/activity-log';
 import BriefView from '../BriefView';
-import DocEditor from './DocEditor';
+import DocEditor, { type CommentAnchor, type DocEditorApi } from './DocEditor';
 import ResourceViewer, { type WorkspaceResource } from './ResourceViewer';
 import { downloadSubmission } from './submissionDownload';
+import ChatPanel from './ChatPanel';
+import CommentsPanel from './CommentsPanel';
+import { useGroupRealtime } from './realtime';
+import type { Attachment, StaffCollabActions } from './chatModel';
 
 /**
  * Group workspace (Prompts 4 and 5). Three panels like the lesson page:
  *   left:   project brief, milestones (status, submit), resources and
  *           datasets, Sources (Prompt 8);
  *   centre: document tabs and the live editor;
- *   right:  Group chat, My AI assistant, Comments (Prompts 6 and 7).
+ *   right:  Group chat and Comments (Prompt 6), My AI assistant (Prompt 7).
  * Panels collapse; fits a 1280 px laptop screen. Staff open the same page
  * read-only from the staff door.
  */
@@ -60,13 +64,9 @@ const KINDS: Array<[string, string]> = [
   ['other', 'Other'],
 ];
 const RIGHT_TABS = [
-  ['chat', 'Group chat', 'Group chat will appear here soon.'],
-  [
-    'ai',
-    'My AI assistant',
-    'Your own AI assistant will appear here soon. Your teammates will not see your conversations.',
-  ],
-  ['comments', 'Comments', 'Comments on the document will appear here soon.'],
+  ['chat', 'Group chat'],
+  ['ai', 'My AI assistant'],
+  ['comments', 'Comments'],
 ] as const;
 
 function formatDate(iso: string | null): string {
@@ -76,12 +76,14 @@ function formatDate(iso: string | null): string {
 }
 
 /**
- * `backTo` is given by the staff route (teacherRoutes.tsx) so the student
- * bundle never carries staff paths (scripts/two-door/check-student-bundle.mjs).
+ * `backTo` and `staffActions` are given by the staff route (teacherRoutes.tsx)
+ * so the student bundle never carries staff paths
+ * (scripts/two-door/check-student-bundle.mjs).
  */
 export default function CollabWorkspace({
   backTo,
-}: { backTo?: (courseId: string) => string } = {}) {
+  staffActions,
+}: { backTo?: (courseId: string) => string; staffActions?: StaffCollabActions } = {}) {
   const { courseId = '', groupId = '' } = useParams<{ courseId: string; groupId: string }>();
   const staffView = backTo !== undefined;
   const { user } = useAuth();
@@ -101,6 +103,13 @@ export default function CollabWorkspace({
   const [submitFor, setSubmitFor] = useState<string | null>(null);
   const [submitDoc, setSubmitDoc] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [unread, setUnread] = useState(0);
+  const [editorApi, setEditorApi] = useState<DocEditorApi | null>(null);
+  const [commentDraft, setCommentDraft] = useState<CommentAnchor | null>(null);
+  const [pinned, setPinned] = useState<Attachment[]>([]);
+  const [viewingPinned, setViewingPinned] = useState<Attachment | null>(null);
+  const [panelNote, setPanelNote] = useState<string | null>(null);
+  const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
 
   const load = useCallback(async () => {
     try {
@@ -125,6 +134,47 @@ export default function CollabWorkspace({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadPinned = useCallback(async () => {
+    try {
+      const r = await api.get<{ attachments: Attachment[] }>(
+        `/collab/groups/${groupId}/attachments?pinned=true`,
+      );
+      setPinned(r.attachments);
+    } catch {
+      // the chat still works without the pinned list
+    }
+  }, [groupId]);
+  useEffect(() => {
+    void loadPinned();
+  }, [loadPinned]);
+
+  const onUnread = useCallback((n: number) => setUnread(n), []);
+  const onEditorReady = useCallback((a: DocEditorApi | null) => setEditorApi(a), []);
+  const onCommentRequest = useCallback((a: CommentAnchor) => {
+    setCommentDraft(a);
+    setRightOpen(true);
+    setRightTab('comments');
+  }, []);
+
+  const insertImage = (a: Attachment) => {
+    if (editorApi?.insertImage(a.id, a.originalName)) {
+      track('COLLAB_ATTACHMENT_INSERTED', {
+        courseId,
+        metadata: {
+          attachmentId: a.id,
+          documentId: editorApi.documentId,
+          mime: a.mime,
+          sizeBytes: a.sizeBytes,
+          groupId,
+          projectId: ws?.project.id,
+        },
+      });
+      setPanelNote(null);
+    } else {
+      setPanelNote('Open a document and click where the image should go, then try again.');
+    }
+  };
 
   const createDoc = async () => {
     const doc = await api.post<DocSummary>(`/collab/groups/${groupId}/documents`, {
@@ -361,6 +411,27 @@ export default function CollabWorkspace({
                   </li>
                 ))}
               </ul>
+              {pinned.length > 0 && (
+                <>
+                  <h4 className="mb-1 mt-2 text-[11px] font-semibold text-gray-600">
+                    Pinned from chat
+                  </h4>
+                  <ul className="space-y-1" data-testid="collab-pinned">
+                    {pinned.map((a) => (
+                      <li key={a.id}>
+                        <button
+                          type="button"
+                          onClick={() => setViewingPinned(a)}
+                          className="w-full truncate text-left text-xs text-blue-700 hover:underline"
+                          title={a.originalName}
+                        >
+                          {a.originalName}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </section>
 
             <section data-replay-region="collab-sources">
@@ -437,6 +508,8 @@ export default function CollabWorkspace({
                 projectId={ws.project.id}
                 access={ws.access}
                 me={{ id: user.id, name: user.name }}
+                onReady={onEditorReady}
+                onCommentRequest={onCommentRequest}
               />
             ) : (
               <p className="p-6 text-sm text-gray-500">
@@ -446,6 +519,32 @@ export default function CollabWorkspace({
               </p>
             )}
           </div>
+          {viewingPinned && (
+            <ResourceViewer
+              resource={{
+                id: viewingPinned.id,
+                kind: 'file',
+                title: viewingPinned.originalName,
+                mime: viewingPinned.mime,
+                sizeBytes: viewingPinned.sizeBytes,
+                url: null,
+              }}
+              downloadPath={`/collab/attachments/${viewingPinned.id}/download`}
+              onClose={() => setViewingPinned(null)}
+              onDownload={() =>
+                track('COLLAB_ATTACHMENT_DOWNLOADED', {
+                  courseId,
+                  metadata: {
+                    attachmentId: viewingPinned.id,
+                    mime: viewingPinned.mime,
+                    sizeBytes: viewingPinned.sizeBytes,
+                    groupId,
+                    projectId: ws.project.id,
+                  },
+                })
+              }
+            />
+          )}
           {viewing && (
             <ResourceViewer
               resource={viewing}
@@ -466,47 +565,98 @@ export default function CollabWorkspace({
           )}
         </main>
 
-        {/* Right panel */}
-        {rightOpen ? (
-          <aside
-            className="flex w-80 shrink-0 flex-col border-l border-gray-200 bg-white"
-            data-testid="collab-right-panel"
-          >
-            <div className="flex items-center border-b border-gray-200 text-xs">
-              {RIGHT_TABS.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setRightTab(key)}
-                  className={`flex-1 px-2 py-2 ${rightTab === key ? 'border-b-2 border-blue-600 font-semibold text-blue-700' : 'text-gray-600'}`}
-                >
-                  {label}
-                </button>
-              ))}
+        {/* Right panel: kept mounted while hidden so the chat keeps its unread count. */}
+        <aside
+          className={`${rightOpen ? 'flex' : 'hidden'} w-80 shrink-0 flex-col border-l border-gray-200 bg-white`}
+          data-testid="collab-right-panel"
+        >
+          <div className="flex items-center border-b border-gray-200 text-xs" role="tablist">
+            {RIGHT_TABS.map(([key, label]) => (
               <button
+                key={key}
                 type="button"
-                onClick={() => setRightOpen(false)}
-                className="px-2 text-gray-500 hover:text-gray-800"
-                aria-label="Hide the side panel"
+                role="tab"
+                aria-selected={rightTab === key}
+                onClick={() => setRightTab(key)}
+                className={`flex-1 px-2 py-2 ${rightTab === key ? 'border-b-2 border-blue-600 font-semibold text-blue-700' : 'text-gray-600'}`}
               >
-                ×
+                {label}
+                {key === 'chat' && unread > 0 && (
+                  <span
+                    className="ml-1 rounded-full bg-blue-600 px-1.5 text-[10px] text-white"
+                    data-testid="collab-unread"
+                  >
+                    {unread}
+                  </span>
+                )}
               </button>
-            </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => setRightOpen(false)}
+              className="px-2 text-gray-500 hover:text-gray-800"
+              aria-label="Hide the side panel"
+            >
+              ×
+            </button>
+          </div>
+          {panelNote && (
+            <p className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-[11px] text-amber-800">
+              {panelNote}
+            </p>
+          )}
+          <div
+            className={`min-h-0 flex-1 ${rightTab === 'chat' ? 'flex flex-col' : 'hidden'}`}
+            data-replay-region="collab-chat"
+          >
+            <ChatPanel
+              groupId={groupId}
+              courseId={courseId}
+              projectId={ws.project.id}
+              access={ws.access}
+              me={{ id: user.id, name: user.name }}
+              members={ws.group.members}
+              rt={rt}
+              visible={rightOpen && rightTab === 'chat'}
+              onUnread={onUnread}
+              onInsertImage={active ? insertImage : undefined}
+              onPinnedChange={() => void loadPinned()}
+              staffActions={staffActions}
+            />
+          </div>
+          {rightTab === 'ai' && (
             <div
               className="flex-1 overflow-y-auto p-3 text-xs text-gray-500"
-              data-replay-region={`collab-${rightTab}`}
+              data-replay-region="collab-ai"
             >
-              {RIGHT_TABS.find(([k]) => k === rightTab)?.[2]}
+              Your own AI assistant will appear here soon. Your teammates will not see your
+              conversations.
             </div>
-          </aside>
-        ) : (
+          )}
+          {rightTab === 'comments' && (
+            <div className="min-h-0 flex-1 overflow-y-auto" data-replay-region="collab-comments">
+              <CommentsPanel
+                documentId={active}
+                groupId={groupId}
+                courseId={courseId}
+                projectId={ws.project.id}
+                access={ws.access}
+                editor={editorApi}
+                rt={rt}
+                draft={commentDraft}
+                onDraftDone={() => setCommentDraft(null)}
+              />
+            </div>
+          )}
+        </aside>
+        {!rightOpen && (
           <button
             type="button"
             onClick={() => setRightOpen(true)}
             className="w-6 shrink-0 border-l border-gray-200 bg-gray-50 text-xs text-gray-500"
             aria-label="Show the side panel"
           >
-            ‹
+            ‹{unread > 0 ? ` ${unread}` : ''}
           </button>
         )}
       </div>

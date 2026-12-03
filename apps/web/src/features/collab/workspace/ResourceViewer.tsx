@@ -27,10 +27,13 @@ export default function ResourceViewer({
   resource,
   onClose,
   onDownload,
+  downloadPath,
 }: {
   resource: WorkspaceResource;
   onClose: () => void;
   onDownload: () => void;
+  /** Where the short-lived link comes from (chat attachments pinned to resources use their own route). */
+  downloadPath?: string;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -41,7 +44,7 @@ export default function ResourceViewer({
   useEffect(() => {
     let live = true;
     api
-      .get<{ url: string }>(`/collab/resources/${resource.id}/download`)
+      .get<{ url: string }>(downloadPath ?? `/collab/resources/${resource.id}/download`)
       .then((r) => live && setUrl(r.url))
       .catch(() => live && setError('This file could not be opened.'));
     if (resource.kind === 'dataset') {
@@ -55,7 +58,7 @@ export default function ResourceViewer({
     return () => {
       live = false;
     };
-  }, [resource.id, resource.kind]);
+  }, [resource.id, resource.kind, downloadPath]);
 
   const download = () => {
     if (!url) return;

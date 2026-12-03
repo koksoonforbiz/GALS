@@ -1553,6 +1553,101 @@ export const ACTION_CATALOGUE = {
     required: { submissionId: 'string', milestoneId: 'string', documentId: 'string' },
     optional: { groupId: 'string', projectId: 'string' },
   },
+  /** A group chat message was sent (counts and ids only; the text stays in collab tables). */
+  COLLAB_CHAT_MESSAGE_SENT: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { messageId: 'string', length: 'number' },
+    optional: {
+      groupId: 'string',
+      hasMention: 'boolean',
+      replyTo: 'string',
+      attachmentCount: 'number',
+    },
+  },
+  /** A member edited their own chat message (the first version is kept). */
+  COLLAB_CHAT_EDITED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { messageId: 'string', length: 'number' },
+    optional: { groupId: 'string' },
+  },
+  /** A member deleted their own chat message (soft delete; text kept for research). */
+  COLLAB_CHAT_DELETED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { messageId: 'string' },
+    optional: { groupId: 'string' },
+  },
+  /** A file was attached in the group chat (after type checks, scan and metadata removal). */
+  COLLAB_ATTACHMENT_UPLOADED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { attachmentId: 'string', mime: 'string', sizeBytes: 'number' },
+    optional: { groupId: 'string' },
+  },
+  /** A chat attachment was downloaded or opened. */
+  COLLAB_ATTACHMENT_DOWNLOADED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { attachmentId: 'string', mime: 'string' },
+    optional: { groupId: 'string', sizeBytes: 'number' },
+  },
+  /** A chat attachment was pinned to the group's resources. */
+  COLLAB_ATTACHMENT_PINNED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { attachmentId: 'string', mime: 'string' },
+    optional: { groupId: 'string', sizeBytes: 'number' },
+  },
+  /** A chat image was inserted into a shared document. */
+  COLLAB_ATTACHMENT_INSERTED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { attachmentId: 'string', documentId: 'string' },
+    optional: { groupId: 'string', mime: 'string', sizeBytes: 'number' },
+  },
+  /** A comment thread was started on selected document text. */
+  COLLAB_COMMENT_CREATED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { threadId: 'string', documentId: 'string' },
+    optional: { groupId: 'string', starter: 'string', length: 'number', quoteLength: 'number' },
+  },
+  /** A reply was added to a document comment thread. */
+  COLLAB_COMMENT_REPLIED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { threadId: 'string', documentId: 'string' },
+    optional: { groupId: 'string', starter: 'string', length: 'number' },
+  },
+  /** A document comment thread was resolved. */
+  COLLAB_COMMENT_RESOLVED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { threadId: 'string', documentId: 'string' },
+    optional: { groupId: 'string' },
+  },
 } satisfies Record<string, ActionSpec>;
 
 export type CatalogueAction = keyof typeof ACTION_CATALOGUE;

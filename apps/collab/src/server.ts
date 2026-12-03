@@ -6,7 +6,7 @@
  *   GET  /collab/health   liveness
  *   GET  /collab/ready    readiness (switch on, database reachable)
  *   WS   /collab/doc      shared documents (Hocuspocus, Prompt 4)
- *   WS   /collab/rt       group chat and presence (Prompt 6; refused until then)
+ *   WS   /collab/rt       group chat, typing and presence (Socket.IO, Prompt 6)
  * Everything else answers 404.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -21,6 +21,8 @@ export interface CollabServerOptions {
   ready?: () => Promise<boolean>;
   /** Handles WebSocket upgrades on /collab/doc. */
   onDocUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
+  /** Socket.IO is attached for /collab/rt (it handles those upgrades itself). */
+  rt?: boolean;
 }
 
 export function readOptions(env: NodeJS.ProcessEnv = process.env): { enabled: boolean } {
@@ -64,6 +66,8 @@ export function startServer(port: number, opts: CollabServerOptions) {
     const path = (req.url ?? '/').split('?')[0];
     if (path === '/collab/doc' && opts.enabled && opts.onDocUpgrade)
       return opts.onDocUpgrade(req, socket, head);
+    // Socket.IO's own upgrade listener takes /collab/rt when it is attached.
+    if (path.startsWith('/collab/rt/') && opts.enabled && opts.rt) return;
     return refuseUpgrade(req, socket);
   });
   server.headersTimeout = 30_000;
@@ -79,6 +83,8 @@ async function main(): Promise<void> {
   let db: Db | null = null;
   let docs: Awaited<ReturnType<typeof import('./docServer.ts').createDocServer>> | null = null;
   let onDocUpgrade: CollabServerOptions['onDocUpgrade'];
+  let rt: ReturnType<typeof import('./rtServer.ts').createRtServer> | null = null;
+  let listener: ReturnType<typeof import('./listen.ts').listenForEvents> | null = null;
 
   if (enabled) {
     const secret = env.COLLAB_TICKET_SECRET ?? '';
@@ -110,9 +116,30 @@ async function main(): Promise<void> {
   const ready = async () => {
     if (!db) return false;
     await db.query('SELECT 1');
-    return true;
+    return listener?.healthy() ?? false;
   };
-  const server = await startServer(port, { enabled, startedAt: Date.now(), ready, onDocUpgrade });
+  const server = await startServer(port, {
+    enabled,
+    startedAt: Date.now(),
+    ready,
+    onDocUpgrade,
+    rt: enabled,
+  });
+  if (enabled) {
+    // Group chat and presence (/collab/rt). With COLLAB_REDIS_URL (Redis
+    // database 2, DESIGN.md D5) several collab nodes share rooms.
+    const { createRtServer } = await import('./rtServer.ts');
+    const { listenForEvents } = await import('./listen.ts');
+    let adapter;
+    if (env.COLLAB_REDIS_URL) {
+      const { Redis } = await import('ioredis');
+      const { createAdapter } = await import('@socket.io/redis-adapter');
+      const pub = new Redis(env.COLLAB_REDIS_URL);
+      adapter = createAdapter(pub, pub.duplicate(), { key: 'collab:socket.io' });
+    }
+    rt = createRtServer(server, { ticketSecret: env.COLLAB_TICKET_SECRET ?? '', adapter });
+    listener = listenForEvents(env.DATABASE_URL ?? '', rt.deliver);
+  }
   console.log(`collab listening on ${port} (enabled=${enabled})`);
 
   let stopping = false;
@@ -123,6 +150,8 @@ async function main(): Promise<void> {
     setTimeout(() => process.exit(0), 10_000).unref();
     try {
       await docs?.shutdown();
+      await listener?.stop();
+      await rt?.close();
       await db?.end?.();
     } catch (err) {
       console.error(`collab shutdown: ${(err as Error).message}`);

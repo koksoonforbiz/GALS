@@ -28,7 +28,7 @@ import { AnnouncementsPage } from '../pages/teacher/AnnouncementsPage';
 // (enforced by .dependency-cruiser.cjs).
 // Collaborative project course: a group's workspace, read only for staff
 // (docs/collab/DESIGN.md I4). Own lazy chunk.
-const CollabWorkspace = lazy(() => import('../features/collab/workspace/CollabWorkspace'));
+const StaffCollabWorkspace = lazy(() => import('../pages/teacher/collab/StaffCollabWorkspace'));
 
 function staff(page: ReactNode): ReactNode {
   return <RoleRoute allowedRoles={['teacher', 'admin']}>{page}</RoleRoute>;
@@ -42,7 +42,7 @@ export const teacherRoutes: RouteObject[] = [
     path: '/teacher/collab/:courseId/groups/:groupId',
     element: staff(
       <Suspense fallback={null}>
-        <CollabWorkspace backTo={(courseId) => `/teacher/courses/${courseId}`} />
+        <StaffCollabWorkspace />
       </Suspense>,
     ),
   },

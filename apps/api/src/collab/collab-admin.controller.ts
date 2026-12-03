@@ -21,6 +21,8 @@ import { CollabAdminService, type UploadedFile as CollabUpload } from './collab-
 import { COLLAB_FLAGS, CollabFlagsService, type CollabFlag } from './collab-flags.service';
 import { CollabEnabledGuard } from './collab.guards';
 import { CollabStaffGuard } from './collab-staff.guard';
+import { CollabChatService } from './collab-chat.service';
+import { CollabAttachmentsService } from './collab-attachments.service';
 
 interface StaffReq {
   user: { id: string; role: string };
@@ -28,6 +30,7 @@ interface StaffReq {
 }
 
 const title = z.string().trim().min(1).max(200);
+const RemoveContent = z.object({ reason: z.string().trim().min(3).max(500) });
 const CreateCourse = z.object({ title, description: z.string().max(5000).optional() });
 const SetFlag = z.object({
   flag: z.enum(COLLAB_FLAGS as [CollabFlag, ...CollabFlag[]]),
@@ -76,6 +79,8 @@ export class CollabAdminController {
   constructor(
     private readonly admin: CollabAdminService,
     private readonly flags: CollabFlagsService,
+    private readonly chat: CollabChatService,
+    private readonly attachments: CollabAttachmentsService,
   ) {}
 
   @Post('courses')
@@ -217,5 +222,29 @@ export class CollabAdminController {
     @Param('userId', new ParseUUIDPipe()) userId: string,
   ) {
     return this.admin.removeMember(groupId, req.user, userId);
+  }
+
+  /** On request (for example personal data shared by mistake): the text is erased, the row kept, a security event written. */
+  @Post('groups/:groupId/messages/:messageId/remove')
+  @UseGuards(CollabStaffGuard)
+  removeMessage(
+    @Request() req: StaffReq,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string,
+    @Body(new ZodValidationPipe(RemoveContent)) dto: z.infer<typeof RemoveContent>,
+  ) {
+    return this.chat.staffRemove(groupId, messageId, req.user, dto.reason);
+  }
+
+  /** On request: the stored file is deleted, the row kept, a security event written. */
+  @Post('groups/:groupId/attachments/:attachmentId/remove')
+  @UseGuards(CollabStaffGuard)
+  removeAttachment(
+    @Request() req: StaffReq,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Param('attachmentId', new ParseUUIDPipe()) attachmentId: string,
+    @Body(new ZodValidationPipe(RemoveContent)) dto: z.infer<typeof RemoveContent>,
+  ) {
+    return this.attachments.staffRemove(groupId, attachmentId, req.user, dto.reason);
   }
 }

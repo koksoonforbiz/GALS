@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-148 platform actions (140 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+158 platform actions (150 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -346,6 +346,16 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 
 | Action | Level | Side | Kind | Text fields | Required metadata | Optional metadata |
 | --- | --- | --- | --- | --- | --- | --- |
+| `COLLAB_ATTACHMENT_DOWNLOADED` | ACT | client | instant |  | `attachmentId`: string, `mime`: string | `groupId`: string, `sizeBytes`: number |
+| `COLLAB_ATTACHMENT_INSERTED` | ACT | client | instant |  | `attachmentId`: string, `documentId`: string | `groupId`: string, `mime`: string, `sizeBytes`: number |
+| `COLLAB_ATTACHMENT_PINNED` | ACT | client | instant |  | `attachmentId`: string, `mime`: string | `groupId`: string, `sizeBytes`: number |
+| `COLLAB_ATTACHMENT_UPLOADED` | ACT | client | instant |  | `attachmentId`: string, `mime`: string, `sizeBytes`: number | `groupId`: string |
+| `COLLAB_CHAT_DELETED` | ACT | client | instant |  | `messageId`: string | `groupId`: string |
+| `COLLAB_CHAT_EDITED` | ACT | client | instant |  | `messageId`: string, `length`: number | `groupId`: string |
+| `COLLAB_CHAT_MESSAGE_SENT` | ACT | client | instant |  | `messageId`: string, `length`: number | `groupId`: string, `hasMention`: boolean, `replyTo`: string, `attachmentCount`: number |
+| `COLLAB_COMMENT_CREATED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number, `quoteLength`: number |
+| `COLLAB_COMMENT_REPLIED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number |
+| `COLLAB_COMMENT_RESOLVED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string |
 | `COLLAB_DOC_EDIT_BATCH` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `charsInserted`: number, `charsDeleted`: number | `ownCharsDeleted`: number, `othersCharsDeleted`: number, `blocksTouched`: number, `windowMs`: number, `projectId`: string |
 | `COLLAB_DOC_OPENED` | ACT | client | instant |  | `documentId`: string, `groupId`: string | `projectId`: string, `access`: string |
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |

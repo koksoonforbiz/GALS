@@ -32,7 +32,7 @@ test('health is 200; ready follows the switch; anything else is 404', async () =
   });
 });
 
-test('WebSocket upgrades are refused with 404 (no real-time feature yet)', async () => {
+test('WebSocket upgrades without a handler are refused with 404', async () => {
   await withServer(true, async (_base, port) => {
     const reply = await new Promise<string>((resolve, reject) => {
       const s = connect(port, '127.0.0.1', () => {

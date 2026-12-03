@@ -140,6 +140,45 @@ export class CollabDocsService {
     return { token, room, access, expiresInS: COLLAB_TICKET_TTL_S };
   }
 
+  /**
+   * Ticket for the group's chat and presence room on /collab/rt (Prompt 6).
+   * Same rules as document tickets: staff read-only and only on the staff door.
+   */
+  async issueGroupTicket(
+    groupId: string,
+    user: CollabUser,
+    opts: { door: 'public' | 'private'; sessionId?: string },
+  ) {
+    const secret = process.env.COLLAB_TICKET_SECRET;
+    if (!secret || secret.length < 32) {
+      throw new ServiceUnavailableException('Live chat is not set up on this server yet.');
+    }
+    const { access } = await this.groupAccess(groupId, user);
+    if (access === 'read' && opts.door === 'public') throw new ForbiddenException();
+    const me = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { name: true },
+    });
+    const room = `group:${groupId}`;
+    const token = new JwtService({ secret }).sign(
+      {
+        sub: user.id,
+        room,
+        group: groupId,
+        access,
+        name: me?.name ?? 'Member',
+        ...(opts.sessionId ? { sid: opts.sessionId } : {}),
+      },
+      {
+        algorithm: 'HS256',
+        expiresIn: COLLAB_TICKET_TTL_S,
+        audience: 'gals-collab',
+        issuer: 'gals-api',
+      },
+    );
+    return { token, room, access, expiresInS: COLLAB_TICKET_TTL_S };
+  }
+
   /** Latest snapshot plus every later update, merged: the read-only fallback when apps/collab is down. */
   async currentState(documentId: string) {
     const snapshot = await this.prisma.collabDocSnapshot.findFirst({

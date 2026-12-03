@@ -2,23 +2,27 @@
   "name": "@ats/collab",
   "version": "0.1.0",
   "private": true,
-  "description": "Collaborative project course real-time service (docs/collab/DESIGN.md section 4). Prompt 4: shared documents (Hocuspocus) at /collab/doc.",
+  "description": "Collaborative project course real-time service (docs/collab/DESIGN.md section 4). Shared documents (Hocuspocus) at /collab/doc; group chat and presence (Socket.IO) at /collab/rt.",
   "type": "module",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test src/server.test.ts src/docs.test.ts"
+    "test": "node --disable-warning=ExperimentalWarning --test src/server.test.ts src/docs.test.ts src/rt.test.ts"
   },
   "devDependencies": {
     "@hocuspocus/provider": "^4.9.0",
     "@types/node": "^20.14.0",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
+    "socket.io-client": "^4.8.3",
     "typescript": "^5.5.0"
   },
   "dependencies": {
     "@hocuspocus/server": "^4.9.0",
+    "@socket.io/redis-adapter": "^8.3.0",
+    "ioredis": "^5.9.2",
     "pg": "^8.23.1",
+    "socket.io": "^4.8.3",
     "ws": "^8.23.1",
     "yjs": "^13.6.33"
   }

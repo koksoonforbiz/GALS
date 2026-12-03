@@ -132,6 +132,12 @@ export function nodeToHtml(node: PmNode): string {
       return '<hr>';
     case 'hardBreak':
       return '<br>';
+    case 'collabImage': {
+      // An image shared in the group chat (Prompt 6). The file stays in
+      // storage behind the membership check, so the export names it.
+      const alt = typeof node.attrs?.alt === 'string' && node.attrs.alt ? node.attrs.alt : 'image';
+      return `<p class="image">[Image: ${esc(alt)}]</p>`;
+    }
     default:
       return inner() ? `<div>${inner()}</div>` : '';
   }

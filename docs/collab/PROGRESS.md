@@ -155,3 +155,53 @@
   - How to test by hand: as in Prompt 4, then on the student door open the group workspace, write something and use "Submit a document" under a milestone; on the staff door open the course, the "Collaborative project" tab and "Open (read only)".
   - Open questions:
     - PDF or DOCX download of submissions needs a converter (for example a headless browser or a DOCX writer); HTML opens in Word and prints to PDF from a browser.
+- **2026-12-03, Prompt 6 (group chat with attachments and document comments).**
+  - What changed:
+    - Group chat in the right panel:
+      - history by paging; live messages pushed through `/collab/rt`;
+      - simple formatting (**bold**, _italic_, `code`) and links, rendered as text so a message can never inject markup;
+      - @mentions of current group members, replies, six reactions;
+      - edit (first version kept) and soft delete (shown as "message deleted", text kept for research);
+      - typing indicator, unread count on the tab, who is online.
+    - Attachments: button, paste or drag and drop.
+      - Allowed: images, PDF, Word, Excel, PowerPoint, CSV and TXT. Checked by extension, declared type and content (magic bytes). Executables, archives, scripts and fake files are refused. HEIC is refused with "please share the photo as JPEG" (D14).
+      - Size limit from the course setting (default 20 MB).
+      - ClamAV scan fails closed: if the scanner is down or errors, the upload is refused.
+      - Images are re-encoded so EXIF, GPS and other metadata are removed. Stored in MinIO.
+      - Previews: images inline with a larger view, PDF first page, Office files as type, name and size.
+      - Actions: download, pin to the group's resources ("Pinned from chat" in the left panel, D15), insert an image into the open document.
+    - Document comments:
+      - select text and press Comment; optional sentence starters (I propose, Building on this, I disagree because, Question);
+      - replies, resolve and reopen; the commented text stays highlighted;
+      - anchors are Yjs relative positions, so they stay on the same words while others edit. The start attaches to the first commented character, so text typed just in front stays outside the highlight.
+    - Staff on the staff door read the chat and comments and can remove a message or file on request, with a reason:
+      - a message's text is erased and a file is deleted from storage;
+      - the rows are kept;
+      - a `COLLAB_CONTENT_REMOVED` security event is written.
+    - Architecture (D13): every write goes to the API (Prisma, guards, rate limits). The API then calls `pg_notify`; apps/collab LISTENs and pushes to the group room. `/collab/rt` itself carries only typing and presence. The Socket.IO Redis adapter is used only when `COLLAB_REDIS_URL` is set (single node otherwise).
+    - Capture: `COLLAB_CHAT_MESSAGE_SENT`, `_EDITED`, `_DELETED`, `COLLAB_ATTACHMENT_UPLOADED`, `_DOWNLOADED`, `_PINNED`, `_INSERTED`, `COLLAB_COMMENT_CREATED`, `_REPLIED`, `_RESOLVED` (ids, lengths and counts only; text stays in collab tables).
+  - New tables and migrations: `20261203170000_collab_chat_comments` adds:
+    - tables `collab_chat_message` (with a `seq` bigserial for one order for everyone, and a client id for deduplication), `collab_chat_reaction`, `collab_chat_read`, `collab_attachment`, `collab_comment_thread`, `collab_comment`;
+    - ten `ActivityAction` values and the `SecurityEventType` value `COLLAB_CONTENT_REMOVED`.
+  - New routes: 16 PUBLIC routes (rt ticket, chat, attachments, comments) and 2 staff routes (removal); see `docs/two-door/api-classification.md`. Reads have their own rate limits (the global 30 per minute was hit by a chat full of images).
+  - New config: `COLLAB_REDIS_URL` (optional, collab container) and `COLLAB_ALLOW_UNSCANNED` (local development only, ignored in production).
+  - New dependencies:
+    - `sharp` in the API, loaded only when an image is uploaded, so the API starts even if the native library were missing;
+    - `socket.io`, `@socket.io/redis-adapter` and `ioredis` in apps/collab;
+    - `@tiptap/pm` 3.31.3 made a direct web dependency (already installed).
+  - Isolation fixes found while testing:
+    - The image node first used Tiptap's React node views, which pulled about 13 KB into the staff entry chunk (Tiptap already lives there). It is now a plain DOM node view.
+    - Staff wiring moved to a lazy staff page (`StaffCollabWorkspace`).
+  - Verified:
+    - API tests: full suite 107 suites, 984 passed. New tests:
+      - `collab-chat.integration.spec.ts` (9): rt tickets; chat order, deduplication, replies, mentions, notify; edit, delete, reactions, unread; type blocking (exe, zip, fake PNG, disguised text, HEIC, oversize, staff upload); EXIF and GPS removal checked on the stored object; scan failing closed (error, unavailable, infected; development switch); staff removal (storage object gone, text erased, security events, 410); comments (anchors, replies, resolve, reopen, staff read only, non-members refused); switch off returns 404.
+      - `comment-anchor.spec.ts`: an anchor follows the words through edits on another replica.
+    - apps/collab tests: 13 passed. New `rt.test.ts`: forged, expired, document and relabelled tickets refused; 20 events arrive in the same order for two members and none for another group; typing goes to others only; presence lists members, not staff; staff cannot type; stale tickets are disconnected; not served while off; live `pg_notify` relay against the test database.
+    - Browser: `e2e/collab-chat.e2e.spec.ts` passed with two students and the teacher. It covers presence, typing, a mention, bold, a reply, a reaction, three messages from each side at once (same order in both browsers), edit and delete, an image attached, pinned and inserted into the document (seen by the teammate), a comment that stays on its words while the teammate types in front of it, reply and resolve, the unread badge, and the teacher reading on the staff door and removing a message. `collab-workspace`, `collab-editor` and `collab-isolation` (switch on, prompting-course student) still pass.
+    - Bundle check: student entry +1,454 bytes, staff entry +2,936 (limit +5,120). Two-door checks pass. Lint passes (warnings only).
+  - How to test by hand: as in Prompt 5. Without a local ClamAV, start the API with `COLLAB_ALLOW_UNSCANNED=true` to try attachments. Open the workspace as two demo students of Group A and use the Group chat and Comments tabs.
+  - Open questions:
+    - On lithium, ClamAV must have its signature database. Registries are blocked there, so check that freshclam can update, or attachments will be refused (fail closed).
+    - The API image needs sharp's Linux musl binary. It is installed when the image is built for linux/amd64 on the laptop; check the image build in Prompt 11.
+    - Socket.IO falls back to HTTP long-polling if WebSockets are blocked (Imperva), so chat keeps working; live document editing still needs WebSockets.
+    - The global API rate limit counts per IP address (existing behaviour). If a whole class reached the server through one address, they would share it. Check the client addresses on lithium before a class session.

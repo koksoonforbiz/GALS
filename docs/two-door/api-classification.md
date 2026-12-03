@@ -935,12 +935,35 @@ Added in Prompt 5 (2026-12-03), same controller and access rules:
 
 Staff only, `CollabAdminController`: `GET /api/collab/admin/courses/:courseId/groups-overview` (each group with members, documents and latest submissions; **private** door).
 
+Added in Prompt 6 (2026-12-03): `CollabChatController` (`collab/collab-chat.controller.ts`), same class guards and access rules as `CollabDocsController` (students of the group write; course teacher and admins read only). Writes are `@Roles('student')`.
+
+| Method | Path                                             | Door       | Notes                                                                                                                                                     |
+| ------ | ------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/collab/groups/:groupId/rt-ticket`          | **PUBLIC** | 5-minute ticket for the group's `/collab/rt` room (room `group:<id>`, display name); staff read-only and refused on the public door; 60 per minute.       |
+| GET    | `/api/collab/groups/:groupId/messages`           | **PUBLIC** | Chat history by page (`before` = message seq), unread count; 120 per minute.                                                                              |
+| POST   | `/api/collab/groups/:groupId/messages`           | **PUBLIC** | Send (client id deduplicates); replies, mentions of current members, own attachments; 30 per minute.                                                      |
+| GET    | `/api/collab/messages/:messageId`                | **PUBLIC** | One message (used when a live event was too large to carry it); 240 per minute.                                                                           |
+| PATCH  | `/api/collab/messages/:messageId`                | **PUBLIC** | Edit own message (first version kept in `original_body`).                                                                                                 |
+| DELETE | `/api/collab/messages/:messageId`                | **PUBLIC** | Soft delete own message (text kept; shown as "message deleted").                                                                                          |
+| POST   | `/api/collab/messages/:messageId/reactions`      | **PUBLIC** | Toggle one of six reactions.                                                                                                                              |
+| POST   | `/api/collab/groups/:groupId/read`               | **PUBLIC** | Last message seen (unread counts).                                                                                                                        |
+| POST   | `/api/collab/groups/:groupId/attachments`        | **PUBLIC** | Upload: size limit from course config, extension + MIME + magic bytes, HEIC refused, ClamAV failing closed, image metadata removed, MinIO; 20 per 10 min. |
+| GET    | `/api/collab/groups/:groupId/attachments`        | **PUBLIC** | Group attachments (`?pinned=true` for the resources list).                                                                                                |
+| GET    | `/api/collab/attachments/:attachmentId/download` | **PUBLIC** | 5-minute presigned link after the membership check; 410 once removed; 300 per minute.                                                                     |
+| POST   | `/api/collab/attachments/:attachmentId/pin`      | **PUBLIC** | Pin to or unpin from the group's resources.                                                                                                               |
+| GET    | `/api/collab/documents/:documentId/comments`     | **PUBLIC** | Comment threads with anchors (Yjs relative positions, base64) and replies.                                                                                |
+| POST   | `/api/collab/documents/:documentId/comments`     | **PUBLIC** | New thread on selected text, optional sentence starter.                                                                                                   |
+| POST   | `/api/collab/comment-threads/:threadId/replies`  | **PUBLIC** | Reply.                                                                                                                                                    |
+| POST   | `/api/collab/comment-threads/:threadId/resolve`  | **PUBLIC** | Resolve or reopen.                                                                                                                                        |
+
+Staff only, `CollabAdminController` (**private** door): `POST /api/collab/admin/groups/:groupId/messages/:messageId/remove` and `POST /api/collab/admin/groups/:groupId/attachments/:attachmentId/remove` (on request, with a reason: text erased or stored file deleted, row kept, `COLLAB_CONTENT_REMOVED` security event).
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |
 | --------------------------------- | --------------------- | ------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------ |
 | `/collab/doc`                     | Hocuspocus (Prompt 4) | Shared documents                                  | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API (DESIGN.md D10) |
-| `/collab/rt`                      | Socket.IO (Prompt 6)  | Group chat, presence                              | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API                 |
+| `/collab/rt`                      | Socket.IO (Prompt 6)  | Live chat events, typing, presence                | **PUBLIC** (students); private door read-only for staff | Collab ticket from the API                 |
 | `/collab/health`, `/collab/ready` | apps/collab           | Liveness, readiness (503 while the switch is off) | both                                                    | none                                       |
 
-Since Prompt 4, `/collab/doc` is live (Hocuspocus 4, tickets verified in apps/collab); `/collab/rt` stays refused until Prompt 6. `pnpm check:two-door` runs `scripts/two-door/check-collab-paths.mjs` for this wiring (the route-coverage check sees HTTP controllers only).
+Since Prompt 4, `/collab/doc` is live (Hocuspocus 4, tickets verified in apps/collab); since Prompt 6, `/collab/rt` is live (Socket.IO, group-room tickets; WebSocket with HTTP long-polling fallback, both under `/collab/rt/`). Chat writes go through the REST routes above and reach `/collab/rt` through Postgres NOTIFY (DESIGN.md D13). `pnpm check:two-door` runs `scripts/two-door/check-collab-paths.mjs` for this wiring (the route-coverage check sees HTTP controllers only).

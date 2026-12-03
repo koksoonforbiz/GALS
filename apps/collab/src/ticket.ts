@@ -11,6 +11,8 @@ export interface CollabTicket {
   doc: string;
   group: string;
   access: 'write' | 'read';
+  /** Display name (group room tickets, for presence and typing). */
+  name?: string;
   sid?: string;
   exp: number;
   iat: number;
@@ -41,7 +43,12 @@ export function verifyTicket(
   };
   if (claims.aud !== 'gals-collab' || claims.iss !== 'gals-api') throw new Error('wrong audience');
   if (typeof claims.exp !== 'number' || claims.exp < nowS) throw new Error('ticket expired');
-  if (!claims.sub || !claims.room || !claims.doc) throw new Error('incomplete ticket');
+  if (!claims.sub || !claims.room) throw new Error('incomplete ticket');
+  // Document rooms need the document id; group rooms (/collab/rt) the group id.
+  if (claims.room.startsWith('doc:') && !claims.doc) throw new Error('incomplete ticket');
+  if (claims.room.startsWith('group:') && claims.room !== `group:${claims.group}`) {
+    throw new Error('incomplete ticket');
+  }
   if (claims.access !== 'write' && claims.access !== 'read') throw new Error('incomplete ticket');
   return claims;
 }

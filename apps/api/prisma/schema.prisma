@@ -372,6 +372,16 @@ enum ActivityAction {
   COLLAB_RESOURCE_OPENED
   COLLAB_RESOURCE_DOWNLOADED
   COLLAB_SUBMISSION_CREATED
+  COLLAB_CHAT_MESSAGE_SENT
+  COLLAB_CHAT_EDITED
+  COLLAB_CHAT_DELETED
+  COLLAB_ATTACHMENT_UPLOADED
+  COLLAB_ATTACHMENT_DOWNLOADED
+  COLLAB_ATTACHMENT_PINNED
+  COLLAB_ATTACHMENT_INSERTED
+  COLLAB_COMMENT_CREATED
+  COLLAB_COMMENT_REPLIED
+  COLLAB_COMMENT_RESOLVED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -575,6 +585,9 @@ enum SecurityEventType {
   // Staff reset one EF task for a student; the rerun re-exposes the
   // same form's items (metadata: runId, taskCode, reason).
   EF_TASK_RESET
+  // Collaborative project course: staff removed a chat message or attachment
+  // on request (content deleted, row kept); metadata has the ids and reason.
+  COLLAB_CONTENT_REMOVED
 }
 
 model SecurityEvent {
@@ -3825,9 +3838,9 @@ model KcMapKc {
   smeDecision    String?           @map("sme_decision")
   smeNotes       String?           @map("sme_notes")
 
-  version   KcMapVersion    @relation(fields: [versionId], references: [id], onDelete: Restrict)
-  edgesTo   KcMapEdge[]     @relation("KcMapEdgeKc")
-  edgesFrom KcMapEdge[]     @relation("KcMapEdgePrerequisite")
+  version   KcMapVersion        @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  edgesTo   KcMapEdge[]         @relation("KcMapEdgeKc")
+  edgesFrom KcMapEdge[]         @relation("KcMapEdgePrerequisite")
   items     BatteryItemKc[]
   evidence  BatteryKcEvidence[]
 
@@ -4117,7 +4130,7 @@ model BatteryResponse {
   finalScorer        String?   @map("final_scorer")
   scoredAt           DateTime? @map("scored_at") @db.Timestamptz
 
-  delivery  BatteryDelivery   @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  delivery   BatteryDelivery     @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
   fixScores  BatteryFixScore[]
   kcEvidence BatteryKcEvidence[]
 
@@ -4280,7 +4293,11 @@ model CollabGroup {
   members   CollabGroupMember[]
   documents CollabDocument[]
 
-  submissions CollabSubmission[]
+  submissions  CollabSubmission[]
+  chatMessages CollabChatMessage[]
+  chatReads    CollabChatRead[]
+  attachments  CollabAttachment[]
+
   @@index([projectId])
   @@map("collab_group")
 }
@@ -4318,6 +4335,7 @@ model CollabMilestone {
   archivedAt  DateTime?     @map("archived_at") @db.Timestamptz
 
   submissions CollabSubmission[]
+
   @@index([projectId])
   @@map("collab_milestone")
 }
@@ -4350,7 +4368,9 @@ model CollabDocument {
   snapshots CollabDocSnapshot[]
   clients   CollabDocClient[]
 
-  submissions CollabSubmission[]
+  submissions    CollabSubmission[]
+  commentThreads CollabCommentThread[]
+
   @@index([groupId])
   @@map("collab_document")
 }
@@ -4377,18 +4397,19 @@ model CollabDocUpdate {
 
 /// Compacted document state for fast loading; the update log is kept in full.
 model CollabDocSnapshot {
-  id            String         @id @default(uuid()) @db.Uuid
-  documentId    String         @map("document_id") @db.Uuid
-  document      CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  id           String         @id @default(uuid()) @db.Uuid
+  documentId   String         @map("document_id") @db.Uuid
+  document     CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
   /// Y.encodeStateAsUpdate of the document after update up_to_update_id.
-  state         Bytes
-  upToUpdateId  BigInt         @map("up_to_update_id")
+  state        Bytes
+  upToUpdateId BigInt         @map("up_to_update_id")
   /// 'auto' | 'unload' | 'restore' | 'submission'
-  reason        String         @default("auto")
-  createdBy     String?        @map("created_by") @db.Uuid
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  reason       String         @default("auto")
+  createdBy    String?        @map("created_by") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
 
   submissions CollabSubmission[]
+
   @@index([documentId, upToUpdateId])
   @@map("collab_doc_snapshot")
 }
@@ -4426,4 +4447,130 @@ model CollabSubmission {
 
   @@index([groupId, milestoneId])
   @@map("collab_submission")
+}
+
+/// Group chat (Prompt 6). Text is research data under the course's consent.
+/// Edits keep the first version (original_body); deletes are soft
+/// (deleted_at, text kept, shown as "message deleted"). Staff removal on
+/// request clears the text (removed_by_staff_at, removed_by, removal_reason).
+/// seq orders messages the same way for everyone.
+model CollabChatMessage {
+  id               String              @id @default(uuid()) @db.Uuid
+  seq              BigInt              @unique @default(autoincrement())
+  groupId          String              @map("group_id") @db.Uuid
+  group            CollabGroup         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId           String              @map("user_id") @db.Uuid
+  /// Client-generated id: a resent message is stored once.
+  clientId         String              @map("client_id") @db.Uuid
+  body             String
+  /// 'md' (bold, italic, code, links) or 'plain'
+  bodyFormat       String              @default("md") @map("body_format")
+  replyToId        String?             @map("reply_to_id") @db.Uuid
+  replyTo          CollabChatMessage?  @relation("CollabChatReply", fields: [replyToId], references: [id], onDelete: Restrict)
+  replies          CollabChatMessage[] @relation("CollabChatReply")
+  mentions         String[]            @db.Uuid
+  attachmentIds    String[]            @map("attachment_ids") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  editedAt         DateTime?           @map("edited_at") @db.Timestamptz
+  deletedAt        DateTime?           @map("deleted_at") @db.Timestamptz
+  originalBody     String?             @map("original_body")
+  removedByStaffAt DateTime?           @map("removed_by_staff_at") @db.Timestamptz
+  removedBy        String?             @map("removed_by") @db.Uuid
+  removalReason    String?             @map("removal_reason")
+
+  reactions CollabChatReaction[]
+
+  @@unique([groupId, clientId])
+  @@index([groupId, seq])
+  @@map("collab_chat_message")
+}
+
+model CollabChatReaction {
+  id        String            @id @default(uuid()) @db.Uuid
+  messageId String            @map("message_id") @db.Uuid
+  message   CollabChatMessage @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  userId    String            @map("user_id") @db.Uuid
+  emoji     String
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([messageId, userId, emoji])
+  @@map("collab_chat_reaction")
+}
+
+/// Unread counts: the last message each member has seen.
+model CollabChatRead {
+  id          String      @id @default(uuid()) @db.Uuid
+  groupId     String      @map("group_id") @db.Uuid
+  group       CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId      String      @map("user_id") @db.Uuid
+  lastReadSeq BigInt      @default(0) @map("last_read_seq")
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([groupId, userId])
+  @@map("collab_chat_read")
+}
+
+/// Files shared in the group chat. Checked by extension, MIME type and
+/// content; ClamAV (fail closed); images re-encoded without metadata; stored
+/// in MinIO. Staff removal deletes the object and clears object_key.
+model CollabAttachment {
+  id               String      @id @default(uuid()) @db.Uuid
+  groupId          String      @map("group_id") @db.Uuid
+  group            CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  uploadedBy       String      @map("uploaded_by") @db.Uuid
+  objectKey        String?     @map("object_key")
+  originalName     String      @map("original_name")
+  mime             String
+  sizeBytes        Int         @map("size_bytes")
+  sha256           String
+  /// 'clean' | 'not_scanned' (local development only)
+  scanStatus       String      @map("scan_status")
+  metadataStripped Boolean     @default(false) @map("metadata_stripped")
+  width            Int?
+  height           Int?
+  pinnedAt         DateTime?   @map("pinned_at") @db.Timestamptz
+  pinnedBy         String?     @map("pinned_by") @db.Uuid
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  removedAt        DateTime?   @map("removed_at") @db.Timestamptz
+  removedBy        String?     @map("removed_by") @db.Uuid
+  removalReason    String?     @map("removal_reason")
+
+  @@index([groupId, createdAt])
+  @@map("collab_attachment")
+}
+
+/// A comment thread anchored in a document with Yjs relative positions, so
+/// the anchor follows the text through later edits.
+model CollabCommentThread {
+  id          String         @id @default(uuid()) @db.Uuid
+  documentId  String         @map("document_id") @db.Uuid
+  document    CollabDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  anchorStart Bytes          @map("anchor_start")
+  anchorEnd   Bytes          @map("anchor_end")
+  quote       String
+  createdBy   String         @map("created_by") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt  DateTime?      @map("resolved_at") @db.Timestamptz
+  resolvedBy  String?        @map("resolved_by") @db.Uuid
+
+  comments CollabComment[]
+
+  @@index([documentId])
+  @@map("collab_comment_thread")
+}
+
+model CollabComment {
+  id        String              @id @default(uuid()) @db.Uuid
+  threadId  String              @map("thread_id") @db.Uuid
+  thread    CollabCommentThread @relation(fields: [threadId], references: [id], onDelete: Restrict)
+  userId    String              @map("user_id") @db.Uuid
+  body      String
+  /// 'propose' | 'build' | 'disagree' | 'question'
+  starter   String?
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  editedAt  DateTime?           @map("edited_at") @db.Timestamptz
+  deletedAt DateTime?           @map("deleted_at") @db.Timestamptz
+
+  @@index([threadId, createdAt])
+  @@map("collab_comment")
 }

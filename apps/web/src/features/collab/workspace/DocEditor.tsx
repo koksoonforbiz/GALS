@@ -11,6 +11,14 @@ import { api } from '../../../lib/api';
 import { useActivityLog } from '../../../lib/activity-log';
 import { COLLAB_COLORS, colorFor } from './collabColors';
 import { addTransaction, emptyWindow, hasEdits } from './editCapture';
+import {
+  CollabImage,
+  CommentHighlights,
+  commentsKey,
+  selectionAnchor,
+  threadRange,
+  type AnchoredThread,
+} from './editorExtensions';
 
 /**
  * Live shared document (Prompt 4): Tiptap bound to Yjs through Hocuspocus
@@ -62,7 +70,26 @@ interface Version {
   reason: string;
 }
 
+export interface CommentAnchor {
+  anchorStart: string;
+  anchorEnd: string;
+  quote: string;
+}
+
+/** What the side panels may ask of the open document (Prompt 6). */
+export interface DocEditorApi {
+  documentId: string;
+  selectionAnchor: () => CommentAnchor | null;
+  setThreads: (threads: AnchoredThread[], active: string | null) => void;
+  focusThread: (t: AnchoredThread) => boolean;
+  insertImage: (attachmentId: string, alt: string) => boolean;
+}
+
 export interface DocEditorProps {
+  /** Called with the editor's API once ready (null when it closes). */
+  onReady?: (api: DocEditorApi | null) => void;
+  /** The member pressed "Comment" with text selected. */
+  onCommentRequest?: (anchor: CommentAnchor) => void;
   documentId: string;
   groupId: string;
   courseId: string;
@@ -129,6 +156,8 @@ function DocEditorLive({
   access,
   me,
   conn,
+  onReady,
+  onCommentRequest,
 }: DocEditorProps & { conn: Conn }) {
   const { ydoc, provider, pud } = conn;
   const { track } = useActivityLog();
@@ -148,6 +177,8 @@ function DocEditorLive({
       extensions: [
         StarterKit.configure({ undoRedo: false }),
         YChange,
+        CollabImage,
+        CommentHighlights,
         Collaboration.configure({
           document: ydoc,
           ySyncOptions: { permanentUserData: pud, colors: COLLAB_COLORS },
@@ -251,6 +282,47 @@ function DocEditorLive({
 
   const binding = () => (editor ? ySyncPluginKey.getState(editor.state)?.binding : null);
 
+  // The API the comments and chat panels use.
+  const [hint, setHint] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editor || !onReady) return;
+    onReady({
+      documentId,
+      selectionAnchor: () => selectionAnchor(editor),
+      setThreads: (threads, active) => {
+        if (editor.isDestroyed) return;
+        editor.view.dispatch(editor.state.tr.setMeta(commentsKey, { threads, active }));
+      },
+      focusThread: (t) => {
+        const r = threadRange(editor.state, t);
+        if (!r) return false;
+        editor.commands.setTextSelection(r);
+        editor.commands.scrollIntoView();
+        return true;
+      },
+      insertImage: (attachmentId, alt) => {
+        if (!editor.isEditable) return false;
+        return editor
+          .chain()
+          .focus()
+          .insertContent({ type: 'collabImage', attrs: { attachmentId, alt } })
+          .run();
+      },
+    });
+    return () => onReady(null);
+  }, [editor, onReady, documentId]);
+
+  const requestComment = () => {
+    if (!editor || !onCommentRequest) return;
+    const a = selectionAnchor(editor);
+    if (!a) {
+      setHint('Select some text in the document first, then press Comment.');
+      window.setTimeout(() => setHint(null), 4000);
+      return;
+    }
+    onCommentRequest(a);
+  };
+
   const toggleAuthorship = () => {
     const b = binding();
     if (!b) return;
@@ -347,6 +419,17 @@ function DocEditorLive({
             </span>
           ))}
         </div>
+        {access === 'write' && onCommentRequest && !viewing && !authorship && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={requestComment}
+            className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50"
+            data-testid="collab-comment-button"
+          >
+            Comment
+          </button>
+        )}
         <button
           type="button"
           onClick={toggleAuthorship}
@@ -364,6 +447,11 @@ function DocEditorLive({
         </button>
       </div>
 
+      {hint && (
+        <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800">
+          {hint}
+        </div>
+      )}
       {viewing && (
         <div className="flex items-center gap-2 border-b border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-900">
           Viewing the version from {new Date(viewing.createdAt).toLocaleString()} (read only).

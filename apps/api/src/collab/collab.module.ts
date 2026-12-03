@@ -5,6 +5,11 @@ import { CollabDocsController } from './collab-docs.controller';
 import { CollabDocsService } from './collab-docs.service';
 import { CollabSubmissionsService } from './collab-submissions.service';
 import { CollabPreviewService } from './collab-preview.service';
+import { CollabChatController } from './collab-chat.controller';
+import { CollabChatService } from './collab-chat.service';
+import { CollabAttachmentsService } from './collab-attachments.service';
+import { CollabCommentsService } from './collab-comments.service';
+import { CollabRealtimeService } from './collab-realtime.service';
 import { CollabAdminService } from './collab-admin.service';
 import { CollabFlagsService } from './collab-flags.service';
 import { CollabHomeService } from './collab-home.service';
@@ -19,9 +24,14 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
  * importing it changes nothing for other courses (collab.spec.ts).
  */
 @Module({
-  // RagModule only for MalwareScanService (resource uploads); Prisma and Blob are global.
+  // RagModule only for MalwareScanService (resource and attachment uploads); Prisma and Blob are global.
   imports: [RagModule],
-  controllers: [CollabController, CollabAdminController, CollabDocsController],
+  controllers: [
+    CollabController,
+    CollabAdminController,
+    CollabDocsController,
+    CollabChatController,
+  ],
   providers: [
     CollabConfigService,
     CollabFlagsService,
@@ -30,6 +40,10 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabDocsService,
     CollabSubmissionsService,
     CollabPreviewService,
+    CollabRealtimeService,
+    CollabChatService,
+    CollabAttachmentsService,
+    CollabCommentsService,
     CollabEnabledGuard,
     CollabAccessGuard,
     CollabStaffGuard,
