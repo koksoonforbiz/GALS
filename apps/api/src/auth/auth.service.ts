@@ -20,6 +20,7 @@ import { PasswordHistoryService } from './password-history.service';
 import { mustChangePassword } from './password-lifecycle.util';
 import { MfaPolicyService } from './mfa-policy.service';
 import type { CreateUser, Login, UserRole, TwoFactorMethod } from '@ats/shared';
+import { meetsPasswordPolicy } from '@ats/shared';
 
 interface UserWithoutPassword {
   id: string;
@@ -233,6 +234,23 @@ export class AuthService {
     }
 
     await this.loginProtection.recordSuccess(identifier);
+
+    // Every sign-in must use a password that meets the policy (12+ characters,
+    // digit, lower, upper, special). A correct but non-compliant password (an
+    // old 8-character temporary password, a legacy account) still signs in,
+    // but the account is marked for a forced change, so the existing
+    // change-password flow (RolesGuard, /change-password) applies at once.
+    if (!user.isTemporaryPassword && !meetsPasswordPolicy(dto.password)) {
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { isTemporaryPassword: true },
+      });
+      user.isTemporaryPassword = true;
+      this.logger.warn(
+        `Login with a password below the policy: userId=${user.id}; change required`,
+      );
+    }
+
     if (user.failedLoginAttempts > 0 || user.lockedUntil) {
       await this.prisma.user.update({
         where: { id: user.id },

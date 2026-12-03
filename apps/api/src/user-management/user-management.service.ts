@@ -23,26 +23,35 @@ import type {
   ResetStudentPasswordResponse,
 } from '@ats/shared';
 
-function generateTemporaryPassword(): string {
-  const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const lower = 'abcdefghijklmnopqrstuvwxyz';
-  const digits = '0123456789';
-  const all = upper + lower + digits;
+/**
+ * Temporary password handed to a student by their teacher (add student,
+ * resend invitation). Meets the password policy (12+ characters with a
+ * digit, a lowercase and an uppercase letter and a special character;
+ * packages/shared/src/user.ts): 16 characters, one of each class guaranteed,
+ * shuffled with an unbiased Fisher-Yates shuffle. The student must still
+ * change it at first sign-in (isTemporaryPassword).
+ */
+export const TEMPORARY_PASSWORD_LENGTH = 16;
+// Ambiguous characters (0/O, 1/l/I) left out: the password is read aloud or copied by hand.
+const TEMP_UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const TEMP_LOWER = 'abcdefghijkmnopqrstuvwxyz';
+const TEMP_DIGITS = '23456789';
+const TEMP_SPECIAL = '~!@#$%^&*-+?';
 
-  let password = '';
-  password += upper[crypto.randomInt(upper.length)];
-  password += lower[crypto.randomInt(lower.length)];
-  password += digits[crypto.randomInt(digits.length)];
-
-  for (let i = 3; i < 8; i++) {
-    password += all[crypto.randomInt(all.length)];
+export function generateTemporaryPassword(): string {
+  const all = TEMP_UPPER + TEMP_LOWER + TEMP_DIGITS + TEMP_SPECIAL;
+  const chars = [
+    TEMP_UPPER[crypto.randomInt(TEMP_UPPER.length)],
+    TEMP_LOWER[crypto.randomInt(TEMP_LOWER.length)],
+    TEMP_DIGITS[crypto.randomInt(TEMP_DIGITS.length)],
+    TEMP_SPECIAL[crypto.randomInt(TEMP_SPECIAL.length)],
+  ];
+  while (chars.length < TEMPORARY_PASSWORD_LENGTH) chars.push(all[crypto.randomInt(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
   }
-
-  // Shuffle
-  return password
-    .split('')
-    .sort(() => crypto.randomInt(3) - 1)
-    .join('');
+  return chars.join('');
 }
 
 @Injectable()

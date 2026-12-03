@@ -74,6 +74,44 @@ describe('Auth Integration', () => {
     });
   });
 
+  describe('password policy at sign-in', () => {
+    it('a correct password below the policy signs in but forces a change; a compliant one does not', async () => {
+      const bcrypt = await import('bcryptjs');
+      const weak = await prisma.user.create({
+        data: {
+          email: 'weak-legacy@test.com',
+          name: 'Weak legacy',
+          role: 'student',
+          passwordHash: await bcrypt.hash('Abcdef12', 4),
+          passwordChangedAt: new Date(),
+        },
+      });
+      const res = await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .send({ identifier: 'weak-legacy@test.com', password: 'Abcdef12' })
+        .expect(201);
+      expect(res.body.user.mustChangePassword).toBe(true);
+      const after = await prisma.user.findUnique({ where: { id: weak.id } });
+      expect(after?.isTemporaryPassword).toBe(true);
+
+      await request(app.getHttpServer())
+        .post('/api/auth/register')
+        .send({
+          email: 'strong@test.com',
+          password: 'Strong-Pass-123',
+          termsAccepted: true,
+          name: 'S',
+          role: 'student',
+        })
+        .expect(201);
+      const ok = await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .send({ identifier: 'strong@test.com', password: 'Strong-Pass-123' })
+        .expect(201);
+      expect(ok.body.user.mustChangePassword).toBe(false);
+    });
+  });
+
   describe('POST /api/auth/login', () => {
     it('should login with correct credentials', async () => {
       await request(app.getHttpServer()).post('/api/auth/register').send({

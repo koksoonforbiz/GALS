@@ -114,10 +114,17 @@ function ResetPasswordModal({
   const [confirm, setConfirm] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Match the schema in @ats/shared (ResetStudentPasswordSchema):
-  // backend enforces min 8, max 128. Kept loose intentionally so
-  // teachers can hand out a simple memorable password.
-  const lenOk = newPassword.length >= 8 && newPassword.length <= 128;
+  // Same rule as PASSWORD_COMPLEXITY in @ats/shared (ResetStudentPasswordSchema),
+  // repeated here because the web bundle imports only types from that package:
+  // 12-128 characters with a digit, a lowercase and an uppercase letter and
+  // one of ~!@#$%^&*-+?. The server enforces it either way.
+  const lenOk =
+    newPassword.length >= 12 &&
+    newPassword.length <= 128 &&
+    /[0-9]/.test(newPassword) &&
+    /[a-z]/.test(newPassword) &&
+    /[A-Z]/.test(newPassword) &&
+    /[~!@#$%^&*\-+?]/.test(newPassword);
   const matchOk = newPassword.length > 0 && newPassword === confirm;
   const canSubmit = lenOk && matchOk && !saving;
 
@@ -172,7 +179,9 @@ function ResetPasswordModal({
               autoComplete="new-password"
             />
             <p className={`mt-1 text-xs ${lenOk ? 'text-green-600' : 'text-gray-400'}`}>
-              {lenOk ? 'OK' : '8-128 characters'}
+              {lenOk
+                ? 'OK'
+                : '12 to 128 characters, with a number, a lowercase and an uppercase letter, and one of ~!@#$%^&*-+?'}
             </p>
           </div>
 

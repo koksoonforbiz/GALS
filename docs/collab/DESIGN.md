@@ -220,7 +220,7 @@ Each is added end to end (Prisma `ActivityAction` enum via `ALTER TYPE ADD VALUE
 8. **Tiptap licences.** Collaboration and collaboration-cursor extensions are MIT; Pro extensions (comments, history) are not used; comments and version history are built in-house.
 9. **Load.** 30 groups × 4 students is modest for one Hocuspocus process; the load test in Prompt 11 confirms.
 10. **Research exports today.** `gals-export` bundles carry the raw `userId` and no export excludes demo accounts. Collab group bundles will be pseudonymised with the study salt (Prompt 13) and demo accounts excluded everywhere (I10); pseudonymising the existing session bundles is out of scope here and noted for the team.
-11. **Temporary passwords.** `generateTemporaryPassword()` produces 8-character passwords, below the 12-character policy. The demo seed does not use it (it passes its own 16-character passwords to `bulkProvisionUsers`); fixing the existing function is a separate change for the main branch.
+11. **Temporary passwords.** Fixed 2026-12-03 (PI: all logins must follow the 12-character rule): `generateTemporaryPassword()` now makes 16-character passwords that meet the policy, sign-in with a correct but non-compliant password forces a change, and the teacher reset dialog shows the real rule. Separate commit so it can be cherry-picked to the deployed branch.
 12. **WebSocket paths are not checked by `check:two-door`.** Prompt 2 extends the check to the `/collab/` location.
 13. Open: who can create documents (teacher only, or groups too: proposed both); whether staff can edit (proposed read-only); retention for attachments after the course.
 

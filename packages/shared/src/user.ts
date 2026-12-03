@@ -15,6 +15,15 @@ const PASSWORD_COMPLEXITY = z
   .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
   .regex(/[~!@#$%^&*\-+?]/, 'Password must contain at least one special character (~!@#$%^&*-+?)');
 
+/**
+ * True when a password meets the policy above. Used at sign-in: an account
+ * whose current password does not meet it (an old 8-character temporary
+ * password, a legacy account) must change it before using the app.
+ */
+export function meetsPasswordPolicy(password: string): boolean {
+  return PASSWORD_COMPLEXITY.safeParse(password).success;
+}
+
 export const UserSchema = z.object({
   id: z.string().uuid(),
   email: z.string().email(),
