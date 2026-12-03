@@ -33,7 +33,8 @@ test(`existing course unaffected (COLLAB_ENABLED=${COLLAB_ON})`, async ({ page }
   await page.addInitScript(() => sessionStorage.setItem('gals:permissions_granted', '1'));
   const collabRequests: string[] = [];
   page.on('request', (r) => {
-    if (/\/(api\/)?collab\//.test(new URL(r.url()).pathname)) collabRequests.push(r.url());
+    // API and WebSocket paths only (not Vite's dev-mode /src/.../collab/ modules).
+    if (/^\/(api\/)?collab\//.test(new URL(r.url()).pathname)) collabRequests.push(r.url());
   });
 
   await page.goto('/student.html');
@@ -54,8 +55,8 @@ test(`existing course unaffected (COLLAB_ENABLED=${COLLAB_ON})`, async ({ page }
   }, COURSE_TITLE);
   expect(courseId).toBeTruthy();
 
-  // The normal course page makes no collab request at all (Prompt 2: the
-  // course page is not touched yet). Forget the test's own health probe.
+  // The normal course page makes only the collab status requests below.
+  // Forget the test's own health probe.
   collabRequests.length = 0;
   await page.goto(`/student/courses/${courseId}`);
   const skip = page.getByRole('button', { name: 'Skip', exact: true });
@@ -70,7 +71,13 @@ test(`existing course unaffected (COLLAB_ENABLED=${COLLAB_ON})`, async ({ page }
     await page.getByRole('button', { name: 'How Language Models See Text' }).click();
   }
   await expect(page.locator('.il-root')).toBeVisible();
-  expect(collabRequests).toEqual([]);
+  // Since Prompt 3 the course page asks whether the course is collab: one
+  // health check (404 while off) and, when on, the course context (404 for a
+  // course that is not collab). Nothing else.
+  const paths = [...new Set(collabRequests.map((u) => new URL(u).pathname))];
+  const allowed = ['/api/collab/health', `/api/collab/courses/${courseId}/context`];
+  expect(paths.every((p) => allowed.includes(p))).toBe(true);
+  if (!COLLAB_ON) expect(paths).toEqual(['/api/collab/health']);
 
   // The collab route for a course that is not collab goes back to the course.
   await page.goto(`/student/collab/${courseId}`);

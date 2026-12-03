@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../../components/Toast';
+import { collabEnabled } from '../../lib/collab/collabStatus';
 
 interface Topic {
   id: string;
@@ -33,6 +34,13 @@ export function CoursesPage() {
   const [newCourseName, setNewCourseName] = useState('');
   const [newCourseDescription, setNewCourseDescription] = useState('');
   const [creating, setCreating] = useState(false);
+  // Collaborative project course (docs/collab/DESIGN.md I6): the option only
+  // shows while COLLAB_ENABLED is on.
+  const [collabOn, setCollabOn] = useState(false);
+  const [asCollab, setAsCollab] = useState(false);
+  useEffect(() => {
+    collabEnabled().then(setCollabOn);
+  }, []);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -63,7 +71,7 @@ export function CoursesPage() {
     e.preventDefault();
     setCreating(true);
     try {
-      await apiFetch<Course>('/courses', {
+      await apiFetch<Course>(collabOn && asCollab ? '/collab/admin/courses' : '/courses', {
         method: 'POST',
         body: JSON.stringify({
           title: newCourseName,
@@ -72,6 +80,7 @@ export function CoursesPage() {
       });
       setNewCourseName('');
       setNewCourseDescription('');
+      setAsCollab(false);
       setShowCreateForm(false);
       toast('success', 'Course created');
       fetchCourses();
@@ -217,6 +226,22 @@ export function CoursesPage() {
                 rows={3}
               />
             </div>
+            {collabOn && (
+              <label className="flex items-start gap-2 text-sm text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={asCollab}
+                  onChange={(e) => setAsCollab(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Collaborative project course
+                  <span className="block text-xs text-gray-500">
+                    Students work in groups on shared projects instead of lessons.
+                  </span>
+                </span>
+              </label>
+            )}
             <button
               type="submit"
               disabled={creating}

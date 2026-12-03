@@ -4212,3 +4212,111 @@ model CollabCourseConfig {
 
   @@map("collab_course_config")
 }
+
+/// A case project in a collab course (financial analytics, cloud security, ...).
+model CollabProject {
+  id         String    @id @default(uuid()) @db.Uuid
+  courseId   String    @map("course_id") @db.Uuid
+  title      String
+  topic      String?
+  /// Project brief as HTML from the staff rich-text editor; shown to students
+  /// through a read-only Tiptap view (schema-filtered).
+  briefHtml  String?   @map("brief_html")
+  position   Int       @default(0)
+  createdBy  String?   @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz
+
+  groups     CollabGroup[]
+  milestones CollabMilestone[]
+  resources  CollabResource[]
+
+  @@index([courseId])
+  @@map("collab_project")
+}
+
+/// Resources and datasets of a project (files go through ClamAV into MinIO).
+model CollabResource {
+  id         String        @id @default(uuid()) @db.Uuid
+  projectId  String        @map("project_id") @db.Uuid
+  project    CollabProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  /// 'file' | 'dataset' | 'link'
+  kind       String
+  title      String
+  objectKey  String?       @map("object_key")
+  mime       String?
+  sizeBytes  Int?          @map("size_bytes")
+  url        String?
+  /// 'clean' (scanned) | 'not_scanned' (links)
+  scanStatus String        @default("clean") @map("scan_status")
+  uploadedBy String?       @map("uploaded_by") @db.Uuid
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  archivedAt DateTime?     @map("archived_at") @db.Timestamptz
+
+  @@index([projectId])
+  @@map("collab_resource")
+}
+
+/// A group of 3 to 5 students working on one project.
+model CollabGroup {
+  id         String        @id @default(uuid()) @db.Uuid
+  projectId  String        @map("project_id") @db.Uuid
+  project    CollabProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  name       String
+  createdBy  String?       @map("created_by") @db.Uuid
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  archivedAt DateTime?     @map("archived_at") @db.Timestamptz
+
+  members CollabGroupMember[]
+
+  @@index([projectId])
+  @@map("collab_group")
+}
+
+/// Group membership with history: never deleted; moving a student closes one
+/// row (left_at) and opens another. One open row per student per project is
+/// enforced in CollabAdminService.
+model CollabGroupMember {
+  id        String      @id @default(uuid()) @db.Uuid
+  groupId   String      @map("group_id") @db.Uuid
+  group     CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId    String      @map("user_id") @db.Uuid
+  role      String      @default("member")
+  joinedAt  DateTime    @default(now()) @map("joined_at") @db.Timestamptz
+  leftAt    DateTime?   @map("left_at") @db.Timestamptz
+  addedBy   String?     @map("added_by") @db.Uuid
+  removedBy String?     @map("removed_by") @db.Uuid
+
+  @@index([groupId])
+  @@index([userId])
+  @@map("collab_group_member")
+}
+
+/// Milestones of a project, with due dates.
+model CollabMilestone {
+  id          String        @id @default(uuid()) @db.Uuid
+  projectId   String        @map("project_id") @db.Uuid
+  project     CollabProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  title       String
+  description String?
+  dueAt       DateTime?     @map("due_at") @db.Timestamptz
+  position    Int           @default(0)
+  peerRating  Boolean       @default(true) @map("peer_rating")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  archivedAt  DateTime?     @map("archived_at") @db.Timestamptz
+
+  @@index([projectId])
+  @@map("collab_milestone")
+}
+
+/// Demo accounts (demo.collab01 to 08 and the demo teacher). Excluded from
+/// every research export.
+model CollabDemoAccount {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  label     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("collab_demo_account")
+}

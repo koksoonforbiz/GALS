@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 2 (2026-12-03).
+Status as of Prompt 3 (2026-12-03).
 
 ## In place
 
@@ -16,14 +16,16 @@ Status as of Prompt 2 (2026-12-03).
 | I7 | `apps/web/vite.config.shared.ts` | dev proxy `/collab` → `GALS_COLLAB_TARGET` (default `http://localhost:4100`) | Dev server only; used only when a collab page connects | n/a (dev only) |
 | I11 | `docs/two-door/api-classification.md`, `scripts/two-door/check-student-bundle.mjs`, root `package.json` (`check:two-door`) | collab routes and WebSocket paths documented; one explicit exception so the public string `/collab/health` is not mistaken for the admin `/health` page; the new path check added to `check:two-door` | Documentation and stricter checks | a planted bare `"/health"` is still reported (PROGRESS.md) |
 | config | `apps/api/src/env.ts`, `.env.example`, `apps/api/.env.example`, `docs/two-door/config-inventory.md`, `.gitignore`, `.prettierignore` | `COLLAB_ENABLED` (default `false`) documented and validated; staging env file ignored; `docs/collab` not reformatted | Defaults keep today's behaviour | `collab.spec.ts` ("collab switch") |
+| I5 | `apps/web/src/pages/student/StudentCourseViewPage.tsx` | `useCollabCourse(courseId)`; for a collab course renders the lazy `CollabCourseHome` instead of the lesson layout | Returns `not-collab` after one cached `/api/collab/health` (404 while off) and, when on, `/api/collab/courses/:id/context` (404 for other courses); the existing render path is unchanged | `e2e/collab-isolation.e2e.spec.ts` (switch off: only the health check; switch on: health and context only; lesson renders) |
+| I6 | `apps/web/src/pages/teacher/CoursesPage.tsx`, `CourseBuilderPage.tsx` | "Collaborative project course" checkbox on create (only while on); "Collaborative project" tab (lazy `pages/teacher/collab/CollabAdminPanel`) only for collab courses | Checkbox hidden while off; tab hidden for other courses; ordinary create still POSTs `/courses` | staff-door browser check in PROGRESS.md; bundle-size check |
+| I10 | `tools/gals-export/src/cli.ts` (+ `src/demo.ts`) | sessions of `collab_demo_account` users left out unless `--include-demo` | Empty table (or no table on older databases) leaves the selection unchanged | `tools/gals-export/test/demo.test.ts` |
+| I11b | `scripts/two-door/check-student-bundle.mjs` | `collab/admin` added to the strings the student bundle must never contain | Stricter check | `pnpm check:two-door` |
+| other | `packages/shared/src/user.ts`, `apps/api/src/auth/auth.service.ts`, `apps/api/src/user-management/user-management.service.ts`, `UserManagementPage.tsx` | Password policy fix (not collab; separate commit dfcfdfb, PI decision): 16-character temporary passwords, forced change for a sign-in below the policy, real rule in the reset dialog | Applies to every course on purpose | `temporary-password.spec.ts`, `auth.integration.spec.ts` |
 
 ## Planned (from DESIGN.md section 2)
 
 | # | File | Prompt | Proof to add |
 |---|---|---|---|
 | I3 | Action enums and catalogue (`COLLAB_*` values) | 4 onward | `catalogue.spec.ts` |
-| I5 | `apps/web/src/pages/student/StudentCourseViewPage.tsx` (collab home for collab courses) | 3 | extend `collab-isolation.e2e.spec.ts`: no collab request and unchanged page for a non-collab course |
-| I6 | `CourseBuilderPage.tsx`, `CoursesPage.tsx` (create option, collab tab) | 3 | Playwright on the staff door: no collab option while off, no tab for other courses |
 | I8 | Export `LlmService` and the grounded-prompt builder | 7 | existing LLM tests unchanged |
 | I9 | `useWebcamRecording.ts`, `useSessionReplayRecorder.ts` (collab-only overrides) | 9 | regression test: defaults for an existing course |
-| I10 | `tools/gals-export`, API research exports (exclude demo accounts) | 3, 13 | export of a non-collab session byte-identical |

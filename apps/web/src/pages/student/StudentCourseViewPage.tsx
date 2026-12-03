@@ -14,6 +14,11 @@ import { CourseGateChecklist, LockedBadge } from '../../components/student/Cours
 import type { LessonSlide, StudentGateStep, StudyNote } from '@ats/shared';
 import { slideTitle } from '../../components/interactive-lesson/InteractiveLesson';
 import { buildLessonOutline } from '../../components/interactive-lesson/lessonScope';
+import { useCollabCourse } from '../../lib/collab/useCollabCourse';
+
+// Collaborative project course home (docs/collab/DESIGN.md I5): its own lazy
+// chunk, rendered only for collab courses.
+const CollabCourseHome = lazy(() => import('../../features/collab/CollabCourseHome'));
 import { NotesProvider, useNotes, type NotesLocation } from '../../lib/notes/NotesContext';
 import { PageAnnotator } from '../../lib/notes/PageAnnotator';
 
@@ -197,6 +202,7 @@ function CourseView() {
     setCurrentSlideKey,
   } = usePageContext();
   const { track, sessionId } = useActivityLog();
+  const collabStatus = useCollabCourse(courseId);
   const [course, setCourse] = useState<Course | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -741,6 +747,13 @@ function CourseView() {
   }, [courseId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading || !course) return <div className="text-gray-500">Loading course...</div>;
+  if (collabStatus === 'collab') {
+    return (
+      <Suspense fallback={<div className="text-gray-500">Loading course...</div>}>
+        <CollabCourseHome courseId={course.id} />
+      </Suspense>
+    );
+  }
 
   // Find selected item (and its containing module) across all modules
   let selectedItem: ModuleItem | null = null;

@@ -1,4 +1,4 @@
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError } from '../api';
 
 /**
  * Collaborative project course: is the feature on, and is this course a

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "collab:seed-demo": "ts-node --transpile-only -P tsconfig.json prisma/scripts/collab-seed-demo.ts",
     "build": "prisma generate && nest build",
     "dev": "nest start --watch",
     "start": "node dist/main",

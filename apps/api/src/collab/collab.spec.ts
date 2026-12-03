@@ -176,10 +176,17 @@ describe('CollabModule isolation (I1)', () => {
     }
   });
 
-  it('imports nothing (no side effects pulled in) and exports only the config service', () => {
-    expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, CollabModule) ?? []).toEqual([]);
-    expect(Reflect.getMetadata(MODULE_METADATA.EXPORTS, CollabModule)).toEqual([
-      CollabConfigService,
+  it('imports only RagModule (for the malware scanner) and exports only collab services', () => {
+    const imports = (Reflect.getMetadata(MODULE_METADATA.IMPORTS, CollabModule) ?? []) as Array<{
+      name: string;
+    }>;
+    expect(imports.map((m) => m.name)).toEqual(['RagModule']);
+    const exported = (Reflect.getMetadata(MODULE_METADATA.EXPORTS, CollabModule) ?? []) as Array<{
+      name: string;
+    }>;
+    expect(exported.map((e) => e.name).sort()).toEqual([
+      'CollabConfigService',
+      'CollabFlagsService',
     ]);
   });
 });

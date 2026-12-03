@@ -1,0 +1,215 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Request,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { z } from 'zod';
+import { JwtAuthGuard, RolesGuard, Roles } from '../auth';
+import { ZodValidationPipe } from '../common';
+import { CollabAdminService, type UploadedFile as CollabUpload } from './collab-admin.service';
+import { COLLAB_FLAGS, CollabFlagsService, type CollabFlag } from './collab-flags.service';
+import { CollabEnabledGuard } from './collab.guards';
+import { CollabStaffGuard } from './collab-staff.guard';
+
+interface StaffReq {
+  user: { id: string; role: string };
+  collabCourseId: string;
+}
+
+const title = z.string().trim().min(1).max(200);
+const CreateCourse = z.object({ title, description: z.string().max(5000).optional() });
+const SetFlag = z.object({
+  flag: z.enum(COLLAB_FLAGS as [CollabFlag, ...CollabFlag[]]),
+  enabled: z.boolean(),
+});
+const CreateProject = z.object({ title, topic: z.string().max(200).optional() });
+const UpdateProject = z.object({
+  title: title.optional(),
+  topic: z.string().max(200).nullable().optional(),
+  briefHtml: z.string().max(200_000).nullable().optional(),
+  archived: z.boolean().optional(),
+});
+const CreateMilestone = z.object({
+  title,
+  description: z.string().max(5000).optional(),
+  dueAt: z.string().datetime().nullable().optional(),
+});
+const UpdateMilestone = z.object({
+  title: title.optional(),
+  description: z.string().max(5000).nullable().optional(),
+  dueAt: z.string().datetime().nullable().optional(),
+  archived: z.boolean().optional(),
+});
+const AddLink = z.object({
+  title,
+  url: z
+    .string()
+    .url()
+    .max(2000)
+    .refine((u) => /^https?:\/\//i.test(u), 'http or https only'),
+});
+const CreateGroup = z.object({ name: title });
+const UpdateGroup = z.object({ name: title.optional(), archived: z.boolean().optional() });
+const AddMember = z.object({ userId: z.string().uuid() });
+
+/**
+ * Collaborative project course, staff routes (/api/collab/admin/*).
+ * Two-door: PRIVATE (teacher, admin); nginx answers 404 for /api/collab/admin/
+ * on the student door. 404 for every route while COLLAB_ENABLED is off and
+ * for courses that are not collab (CollabStaffGuard).
+ */
+@Controller('collab/admin')
+@UseGuards(CollabEnabledGuard, JwtAuthGuard, RolesGuard)
+@Roles('teacher', 'admin')
+export class CollabAdminController {
+  constructor(
+    private readonly admin: CollabAdminService,
+    private readonly flags: CollabFlagsService,
+  ) {}
+
+  @Post('courses')
+  createCourse(
+    @Request() req: StaffReq,
+    @Body(new ZodValidationPipe(CreateCourse)) dto: z.infer<typeof CreateCourse>,
+  ) {
+    return this.admin.createCourse(req.user, dto);
+  }
+
+  @Get('courses/:courseId')
+  @UseGuards(CollabStaffGuard)
+  overview(@Param('courseId', new ParseUUIDPipe()) courseId: string) {
+    return this.admin.overview(courseId);
+  }
+
+  @Patch('courses/:courseId/flags')
+  @UseGuards(CollabStaffGuard)
+  async setFlag(
+    @Request() req: StaffReq,
+    @Param('courseId', new ParseUUIDPipe()) courseId: string,
+    @Body(new ZodValidationPipe(SetFlag)) dto: z.infer<typeof SetFlag>,
+  ) {
+    return { flags: await this.flags.set(courseId, dto.flag, dto.enabled, req.user.id) };
+  }
+
+  @Post('courses/:courseId/projects')
+  @UseGuards(CollabStaffGuard)
+  createProject(
+    @Request() req: StaffReq,
+    @Param('courseId', new ParseUUIDPipe()) courseId: string,
+    @Body(new ZodValidationPipe(CreateProject)) dto: z.infer<typeof CreateProject>,
+  ) {
+    return this.admin.createProject(courseId, req.user, dto);
+  }
+
+  @Patch('projects/:projectId')
+  @UseGuards(CollabStaffGuard)
+  updateProject(
+    @Param('projectId', new ParseUUIDPipe()) projectId: string,
+    @Body(new ZodValidationPipe(UpdateProject)) dto: z.infer<typeof UpdateProject>,
+  ) {
+    return this.admin.updateProject(projectId, dto);
+  }
+
+  @Post('projects/:projectId/milestones')
+  @UseGuards(CollabStaffGuard)
+  createMilestone(
+    @Param('projectId', new ParseUUIDPipe()) projectId: string,
+    @Body(new ZodValidationPipe(CreateMilestone)) dto: z.infer<typeof CreateMilestone>,
+  ) {
+    return this.admin.createMilestone(projectId, dto);
+  }
+
+  @Patch('milestones/:milestoneId')
+  @UseGuards(CollabStaffGuard)
+  updateMilestone(
+    @Param('milestoneId', new ParseUUIDPipe()) milestoneId: string,
+    @Body(new ZodValidationPipe(UpdateMilestone)) dto: z.infer<typeof UpdateMilestone>,
+  ) {
+    return this.admin.updateMilestone(milestoneId, dto);
+  }
+
+  @Post('projects/:projectId/resources')
+  @UseGuards(CollabStaffGuard)
+  @Throttle({ default: { limit: 20, ttl: 600_000 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 100 * 1024 * 1024 } }))
+  uploadResource(
+    @Request() req: StaffReq,
+    @Param('projectId', new ParseUUIDPipe()) projectId: string,
+    @UploadedFile() file: CollabUpload | undefined,
+    @Body() body: { title?: string },
+  ) {
+    return this.admin.uploadResource(req.collabCourseId, projectId, req.user, file, body?.title);
+  }
+
+  @Post('projects/:projectId/links')
+  @UseGuards(CollabStaffGuard)
+  addLink(
+    @Request() req: StaffReq,
+    @Param('projectId', new ParseUUIDPipe()) projectId: string,
+    @Body(new ZodValidationPipe(AddLink)) dto: z.infer<typeof AddLink>,
+  ) {
+    return this.admin.addLink(projectId, req.user, dto);
+  }
+
+  @Delete('resources/:resourceId')
+  @UseGuards(CollabStaffGuard)
+  archiveResource(@Param('resourceId', new ParseUUIDPipe()) resourceId: string) {
+    return this.admin.archiveResource(resourceId);
+  }
+
+  @Get('resources/:resourceId/download')
+  @UseGuards(CollabStaffGuard)
+  download(@Param('resourceId', new ParseUUIDPipe()) resourceId: string) {
+    return this.admin.resourceDownloadUrl(resourceId);
+  }
+
+  @Post('projects/:projectId/groups')
+  @UseGuards(CollabStaffGuard)
+  createGroup(
+    @Request() req: StaffReq,
+    @Param('projectId', new ParseUUIDPipe()) projectId: string,
+    @Body(new ZodValidationPipe(CreateGroup)) dto: z.infer<typeof CreateGroup>,
+  ) {
+    return this.admin.createGroup(projectId, req.user, dto);
+  }
+
+  @Patch('groups/:groupId')
+  @UseGuards(CollabStaffGuard)
+  updateGroup(
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Body(new ZodValidationPipe(UpdateGroup)) dto: z.infer<typeof UpdateGroup>,
+  ) {
+    return this.admin.updateGroup(groupId, dto);
+  }
+
+  @Post('groups/:groupId/members')
+  @UseGuards(CollabStaffGuard)
+  addMember(
+    @Request() req: StaffReq,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Body(new ZodValidationPipe(AddMember)) dto: z.infer<typeof AddMember>,
+  ) {
+    return this.admin.addMember(req.collabCourseId, groupId, req.user, dto.userId);
+  }
+
+  @Delete('groups/:groupId/members/:userId')
+  @UseGuards(CollabStaffGuard)
+  removeMember(
+    @Request() req: StaffReq,
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Param('userId', new ParseUUIDPipe()) userId: string,
+  ) {
+    return this.admin.removeMember(groupId, req.user, userId);
+  }
+}

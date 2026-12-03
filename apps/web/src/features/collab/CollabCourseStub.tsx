@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
-import { collabCourseStatus, type CollabCourseStatus } from './collabStatus';
+import { collabCourseStatus, type CollabCourseStatus } from '../../lib/collab/collabStatus';
 
 /**
  * Collaborative project course entry (Prompt 2 stub). Loaded lazily, in its

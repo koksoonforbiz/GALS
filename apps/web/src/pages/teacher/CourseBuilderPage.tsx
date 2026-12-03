@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../lib/api';
 import { useToast } from '../../components/Toast';
@@ -18,6 +18,11 @@ import { PupilSizeSettings } from '../../components/teacher/biometrics/PupilSize
 import { WebgazerSettings } from '../../components/teacher/biometrics/WebgazerSettings';
 import { PyfeatSettings } from '../../components/teacher/biometrics/PyfeatSettings';
 import { Openface3Settings } from '../../components/teacher/biometrics/Openface3Settings';
+import { useCollabCourse } from '../../lib/collab/useCollabCourse';
+
+// Collaborative project course tab (docs/collab/DESIGN.md I6): own lazy chunk,
+// shown only for collab courses.
+const CollabAdminPanel = lazy(() => import('./collab/CollabAdminPanel'));
 import { TextMiningTeacherSettings } from '../../components/teacher/biometrics/TextMiningTeacherSettings';
 import { PreGenerationSettings } from '../../components/teacher/PreGenerationSettings';
 import { InteractiveLesson } from '../../components/interactive-lesson';
@@ -31,7 +36,8 @@ type TopTabKey =
   | 'evaluate'
   | 'settings'
   | 'dialogue'
-  | 'biometrics';
+  | 'biometrics'
+  | 'collab';
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -97,6 +103,7 @@ export function CourseBuilderPage() {
   const [course, setCourse] = useState<Course | null>(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TopTabKey>('overview');
+  const collabStatus = useCollabCourse(courseId);
   const [showStructureWizard, setShowStructureWizard] = useState(false);
 
   // Overview form state
@@ -752,6 +759,9 @@ export function CourseBuilderPage() {
     // 'evaluate' (content evaluation) tab hidden — code kept intact, just
     // not linked from the tab bar. Re-add this line to restore.
     ...(learningMode === 'DIALOGUE' ? [{ key: 'dialogue' as TopTabKey, label: 'Dialogue' }] : []),
+    ...(collabStatus === 'collab'
+      ? [{ key: 'collab' as TopTabKey, label: 'Collaborative project' }]
+      : []),
     { key: 'biometrics' as TopTabKey, label: 'Biometrics' },
     { key: 'settings', label: 'Settings' },
   ];
@@ -1642,6 +1652,12 @@ export function CourseBuilderPage() {
             <DialogueActivityPanel courseId={courseId} />
           </div>
         </div>
+      )}
+
+      {activeTab === 'collab' && collabStatus === 'collab' && courseId && (
+        <Suspense fallback={<div className="p-4 text-sm text-gray-500">Loading...</div>}>
+          <CollabAdminPanel courseId={courseId} />
+        </Suspense>
       )}
 
       {/* ─── Biometrics Tab ─── */}

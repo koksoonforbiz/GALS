@@ -62,6 +62,7 @@ const FORBIDDEN = [
   ['efa-admin', 'EF assessment staff API'],
   ['knowledge-tests-admin', 'knowledge-test staff API'],
   ['battery-admin', 'battery staff API (rating, exports)'],
+  ['collab/admin', 'collaborative project course staff API'],
   ['"EF_', 'server-only EF activity actions'],
   ['ADEXI', 'questionnaire construct name'],
   ['Stroop', 'task construct name'],

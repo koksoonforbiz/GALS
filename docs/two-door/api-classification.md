@@ -884,6 +884,33 @@ The six stream routes (cursor, clicks, scroll, keystrokes, visibility, clipboard
 | GET    | `/api/collab/health`                    | none                    | CollabEnabledGuard                                              | **PUBLIC** | `{ enabled: true }`; 404 when off (the web reads that as off).     |
 | GET    | `/api/collab/courses/:courseId/context` | student, teacher, admin | CollabEnabledGuard, JwtAuthGuard, RolesGuard, CollabAccessGuard | **PUBLIC** | `{ courseId, collab: true }`; 404 for a course that is not collab. |
 
+Added in Prompt 3 (2026-12-03):
+
+| Method | Path                                         | Roles                   | Guards                                                          | Door       | Notes                                                                                                 |
+| ------ | -------------------------------------------- | ----------------------- | --------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------- |
+| GET    | `/api/collab/courses/:courseId/home`         | student, teacher, admin | CollabEnabledGuard, JwtAuthGuard, RolesGuard, CollabAccessGuard | **PUBLIC** | Brief, milestones, resources and the student's group (null while not in one).                         |
+| GET    | `/api/collab/resources/:resourceId/download` | student, teacher, admin | CollabEnabledGuard, JwtAuthGuard, RolesGuard                    | **PUBLIC** | 5-minute presigned link; students only while in a group of that project, staff only for their course. |
+
+`CollabAdminController` (`collab/collab-admin.controller.ts`): staff only, **private** door (`/api/collab/admin/` returns 404 on the student door). Class guards `CollabEnabledGuard, JwtAuthGuard, RolesGuard` with `@Roles('teacher', 'admin')`; every route except `POST courses` also has `CollabStaffGuard` (course found from the course, project, group, milestone or resource id; 404 unless an enabled collab course; teachers their own course, admins any).
+
+| Method | Path                                                | Notes                                                                                                   |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/collab/admin/courses`                         | New course (DRAFT) marked collab.                                                                       |
+| GET    | `/api/collab/admin/courses/:courseId`               | Overview: switches, projects, milestones, resources, groups with membership history, enrolled students. |
+| PATCH  | `/api/collab/admin/courses/:courseId/flags`         | `collab_*` switch (rows in `course_feature_flags`).                                                     |
+| POST   | `/api/collab/admin/courses/:courseId/projects`      | New project.                                                                                            |
+| PATCH  | `/api/collab/admin/projects/:projectId`             | Title, topic, brief (HTML), archive.                                                                    |
+| POST   | `/api/collab/admin/projects/:projectId/milestones`  | New milestone.                                                                                          |
+| PATCH  | `/api/collab/admin/milestones/:milestoneId`         | Title, description, due date, archive.                                                                  |
+| POST   | `/api/collab/admin/projects/:projectId/resources`   | File upload (type check, ClamAV, MinIO); throttled 20 per 10 min.                                       |
+| POST   | `/api/collab/admin/projects/:projectId/links`       | Link resource (http or https only).                                                                     |
+| DELETE | `/api/collab/admin/resources/:resourceId`           | Archive (row kept).                                                                                     |
+| GET    | `/api/collab/admin/resources/:resourceId/download`  | Presigned link for staff.                                                                               |
+| POST   | `/api/collab/admin/projects/:projectId/groups`      | New group.                                                                                              |
+| PATCH  | `/api/collab/admin/groups/:groupId`                 | Rename, archive.                                                                                        |
+| POST   | `/api/collab/admin/groups/:groupId/members`         | Add or move an enrolled student (closes the open membership elsewhere in the project).                  |
+| DELETE | `/api/collab/admin/groups/:groupId/members/:userId` | Close the membership (`left_at`); never deleted.                                                        |
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |

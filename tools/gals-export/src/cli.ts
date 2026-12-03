@@ -8,6 +8,7 @@
  *   gals-export --all-since 2026-06-01T00:00:00Z --out ./exports
  *   gals-export --user <userId> --out ./exports --include-webcam false
  */
+import { demoUserIds, withoutDemoSessions } from './demo';
 import { S3Client } from '@aws-sdk/client-s3';
 import { exportSession, bundleByteSize } from './export.js';
 import { PrismaDataSource } from './datasource.js';
@@ -15,6 +16,7 @@ import { PrismaDataSource } from './datasource.js';
 interface Args {
   session?: string;
   allSince?: string;
+  includeDemo?: boolean;
   user?: string;
   out: string;
   zip: boolean;
@@ -29,18 +31,46 @@ function parseArgs(argv: string[]): Args {
     const k = argv[i];
     const next = () => argv[++i];
     switch (k) {
-      case '--session': a.session = next(); break;
-      case '--all-since': a.allSince = next(); break;
-      case '--user': a.user = next(); break;
-      case '--out': a.out = next(); break;
-      case '--zip': a.zip = true; break;
-      case '--force': a.force = true; break;
-      case '--include-webcam': a.includeWebcam = next() !== 'false'; break;
-      case '--db': a.db = next(); break;
-      case '--minio': next(); break; // accepted for symmetry; creds come from env
-      case '--help': case '-h': printHelp(); process.exit(0);
+      case '--session':
+        a.session = next();
+        break;
+      case '--all-since':
+        a.allSince = next();
+        break;
+      case '--include-demo':
+        a.includeDemo = true;
+        break;
+      case '--user':
+        a.user = next();
+        break;
+      case '--out':
+        a.out = next();
+        break;
+      case '--zip':
+        a.zip = true;
+        break;
+      case '--force':
+        a.force = true;
+        break;
+      case '--include-webcam':
+        a.includeWebcam = next() !== 'false';
+        break;
+      case '--db':
+        a.db = next();
+        break;
+      case '--minio':
+        next();
+        break; // accepted for symmetry; creds come from env
+      case '--help':
+      case '-h':
+        printHelp();
+        process.exit(0);
+        break;
       default:
-        if (k.startsWith('--')) { console.error(`Unknown flag: ${k}`); process.exit(1); }
+        if (k.startsWith('--')) {
+          console.error(`Unknown flag: ${k}`);
+          process.exit(1);
+        }
     }
   }
   return a;
@@ -51,6 +81,7 @@ function printHelp(): void {
 
   --session <id>          export one session
   --all-since <ISO>       export all sessions started since a timestamp
+  --include-demo          also export sessions of collab demo accounts (left out by default)
   --user <id>             export all sessions for a user
   --out <dir>             output directory (default ./exports)
   --zip                   also produce session_<id>.zip
@@ -67,9 +98,7 @@ async function makePrisma(dbUrl?: string): Promise<any> {
   // Lazy import so `--help` and unit tests don't require a generated client.
   const mod: any = await import('@prisma/client');
   const PrismaClient = mod.PrismaClient;
-  return dbUrl
-    ? new PrismaClient({ datasources: { db: { url: dbUrl } } })
-    : new PrismaClient();
+  return dbUrl ? new PrismaClient({ datasources: { db: { url: dbUrl } } }) : new PrismaClient();
 }
 
 function makeS3(): { s3: S3Client; bucket: string } {
@@ -88,21 +117,35 @@ function makeS3(): { s3: S3Client; bucket: string } {
 }
 
 async function resolveSessionIds(prisma: any, args: Args): Promise<string[]> {
-  if (args.session) return [args.session];
-  if (args.user) {
-    const rows = await prisma.studentSession.findMany({
-      where: { userId: args.user }, select: { id: true }, orderBy: { startedAt: 'asc' },
+  let rows: Array<{ id: string; userId: string }>;
+  if (args.session) {
+    rows = await prisma.studentSession.findMany({
+      where: { id: args.session },
+      select: { id: true, userId: true },
     });
-    return rows.map((r: any) => r.id);
-  }
-  if (args.allSince) {
-    const rows = await prisma.studentSession.findMany({
+  } else if (args.user) {
+    rows = await prisma.studentSession.findMany({
+      where: { userId: args.user },
+      select: { id: true, userId: true },
+      orderBy: { startedAt: 'asc' },
+    });
+  } else if (args.allSince) {
+    rows = await prisma.studentSession.findMany({
       where: { startedAt: { gte: new Date(args.allSince) } },
-      select: { id: true }, orderBy: { startedAt: 'asc' },
+      select: { id: true, userId: true },
+      orderBy: { startedAt: 'asc' },
     });
-    return rows.map((r: any) => r.id);
+  } else {
+    throw new Error('Specify one of --session, --user, or --all-since');
   }
-  throw new Error('Specify one of --session, --user, or --all-since');
+  if (args.session && rows.length === 0) return [args.session];
+  if (args.includeDemo) return rows.map((r) => r.id);
+  const { kept, skipped } = withoutDemoSessions(rows, await demoUserIds(prisma));
+  if (skipped)
+    console.log(
+      `Left out ${skipped} session(s) of collab demo accounts (use --include-demo to keep them).`,
+    );
+  return kept;
 }
 
 async function main(): Promise<void> {
@@ -113,13 +156,19 @@ async function main(): Promise<void> {
 
   try {
     const ids = await resolveSessionIds(prisma, args);
-    if (ids.length === 0) { console.log('No sessions matched.'); return; }
+    if (ids.length === 0) {
+      console.log('No sessions matched.');
+      return;
+    }
     console.log(`Exporting ${ids.length} session(s) to ${args.out}\n`);
     for (const sessionId of ids) {
       try {
         const result = await exportSession(ds, {
-          sessionId, outDir: args.out, zip: args.zip,
-          includeWebcam: args.includeWebcam, force: args.force,
+          sessionId,
+          outDir: args.out,
+          zip: args.zip,
+          includeWebcam: args.includeWebcam,
+          force: args.force,
           log: (m) => console.log(`  · ${m}`),
         });
         const bytes = await bundleByteSize(result.bundleDir);
@@ -140,4 +189,7 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => { console.error(err); process.exit(1); });
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

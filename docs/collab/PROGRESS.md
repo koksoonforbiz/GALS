@@ -40,3 +40,59 @@
   - Rollback: `COLLAB_ENABLED=false` (or drop `GALS_COLLAB=1`) and stop the collab container; the migration only added an unused table.
   - Open questions: as in Prompt 1, plus whether staging may be started on lithium (needs the same go-ahead as a deploy; disk is tight).
 - **2026-12-03, decision (PI): keep the consent form setting as it is.** Collab courses use the study consent form like the prompting course (`TEXT_CONSENT_IN_APP` stays off). DESIGN.md D9 updated: no in-app collab consent screen and no `collab_consent` table (26 tables now); `CollabAccessGuard` has no consent check. The study consent form must cover collab data; wording to be confirmed with the ethics committee. CONTEXT.md ("Data protection", first bullet) is superseded on this point by D9.
+- **2026-12-03, PI review of DESIGN.md.**
+  - Decisions:
+    - 1: keep the consent form setting.
+    - 2, 3, 4 and 7: proceed (no effect on the prompting course, good enough for the demo).
+    - 5: all logins must follow the 12-character rule.
+    - 6: DESIGN.md approved.
+  - WebSockets through Imperva remain unverified. A demo through the staging copy or an SSH tunnel does not depend on them.
+- **2026-12-03, password policy fix (commit dfcfdfb; not collab, applies to every course).**
+  - Temporary passwords are now 16 characters and meet the policy (the old generator made 8).
+  - Signing in with a correct password below the policy forces a change.
+  - The teacher reset dialog shows the real rule.
+  - To reach the live site it must be cherry-picked onto the deployed branch (To Do List).
+- **2026-12-03, Prompt 3 (course, groups, enrolment, demo accounts).**
+  - What changed:
+    - Staff:
+      - "Collaborative project course" option when creating a course (only while `COLLAB_ENABLED` is on).
+      - "Collaborative project" tab in the course builder for collab courses (lazy chunk), with project title, topic and rich-text brief; milestones with due dates; resources (file upload with type check, ClamAV and MinIO, or a link) and datasets; groups with add, move and remove (history kept, never deleted); and the course switches.
+    - Student:
+      - A collab course opens a course home (lazy chunk) with the brief (read-only Tiptap, schema-filtered), milestones, the group and resources with 5-minute download links.
+      - Students not in a group see "You are not in a group yet...".
+    - Demo seed `collab:seed-demo` (`apps/api/prisma/scripts/collab-seed-demo.ts`, logic in `src/collab/demo-seed.ts`):
+      - Content: the "Collaborative Project (Demo)" course (published, private), a demo teacher and 8 demo students (demo.collab01 to 08) provisioned through `bulkProvisionUsers` with 16-character temporary passwords, two case projects with synthetic material (Harbourline Outfitters quarterly figures CSV; Pelican Cloud Kitchens storage inventory CSV, both fictional), three milestones each, and Group A and Group B with 4 students each.
+      - Rules and safeguards: forced password change and the server's MFA policy apply exactly as for real students. All 9 accounts are in `collab_demo_account`. It is idempotent: a second run creates nothing and never resets a password. Passwords are printed once and stored nowhere.
+    - `gals-export` leaves out demo-account sessions unless `--include-demo`. The API's CSV research exports are per course, and demo accounts are only enrolled in the demo course, so they cannot appear there.
+    - Consent: none in the app (PI decision, D9).
+  - New tables and migrations: migration `20261203130000_collab_projects_groups` creates `collab_project`, `collab_resource`, `collab_group`, `collab_group_member`, `collab_milestone` and `collab_demo_account`. Foreign keys only between collab tables.
+  - New routes:
+    - PUBLIC: `GET /api/collab/courses/:courseId/home`, `GET /api/collab/resources/:resourceId/download`.
+    - PRIVATE: 15 routes under `/api/collab/admin/*` (list in `docs/two-door/api-classification.md`).
+  - New flags (rows in `course_feature_flags`, read by `CollabFlagsService`):
+    - On by default: `collab_meeting_log`, `collab_group_probes`, `collab_peer_rating`.
+    - Off by default: `collab_show_contribution`, `collab_voice`.
+    - The learner-prompt flags of every course are unaffected (tested).
+  - Verified:
+    - API tests: 962 passed (952 plus 4 password tests and 6 collab integration tests).
+      - Guards: signed out 401; another course's student or an enrolled non-member 403; another teacher 403; a student on admin routes 403; a course that is not collab 404.
+      - Membership history on moves.
+      - Blocked file type (`.exe`) and `javascript:` links refused.
+      - Collab flag defaults.
+      - Seed idempotency, with unchanged password hashes.
+      - A demo login must change its password.
+    - `gals-export` tests: 12 passed. `apps/collab` tests: 3 passed.
+    - Browser:
+      - `e2e/collab-demo.e2e.spec.ts` passed: demo.collab01 changes its temporary password, enrols TOTP with a code computed from the server-issued secret, signs in again with the code, and sees Group A (4 members), the brief and the dataset, which downloads.
+      - `e2e/collab-isolation.e2e.spec.ts` passed with the switch off (course page makes only the health check) and on (health and context only).
+      - Staff door: the builder tab shows 2 projects and 2 groups, and the create option appears while the switch is on.
+    - Bundle check: student entry +1,003 bytes, staff entry +1,965 (limit +5,120). Two-door checks pass. The student bundle now must not contain `collab/admin`.
+  - How to test by hand:
+    1. Run the API with `COLLAB_ENABLED=true`.
+    2. Run `pnpm --filter @ats/api collab:seed-demo -- --actor-email <an admin's email>` and note the printed passwords.
+    3. On the student door, sign in as demo.collab01: change the password, then open "Collaborative Project (Demo)".
+    4. On the staff door, open the course and its "Collaborative project" tab.
+    5. With `COLLAB_ENABLED` off, the demo course shows an empty normal course page and every collab route returns 404.
+  - Open questions:
+    - Teacher-uploaded images are not yet stripped of metadata (sharp arrives with chat attachments in Prompt 6).
+    - Only one open group per student per project is enforced, in the service rather than by a database index (Prisma cannot express a partial unique index).
