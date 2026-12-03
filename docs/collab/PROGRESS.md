@@ -266,3 +266,59 @@
   - Open questions:
     - Fill in the manual clipboard checklist in `CLIPBOARD_FINDINGS.md` on real browsers (especially Safari and Firefox, and whether any browser passes a source address).
     - Real page addresses need the optional browser extension (Prompt 14).
+- **2026-12-04, Prompt 9 (sensing and capture in the workspace).**
+  - What changed:
+    - The student workspace now has the same sensing as lesson pages. The permission gate (tab sharing and webcam) already covered every student page. The workspace route now also wraps the page in the unchanged `BiometricsWrapper`, which adds:
+      - webcam recording with the camera guard;
+      - eye tracking with its calibration screen;
+      - pupil size;
+      - the sensing banner.
+      Lesson pages are not changed.
+    - Per-course recording settings, on the course's "Collaborative project" tab under "Workspace recording":
+      - webcam quality: Standard 800 kbit/s (default) or Lean 400 kbit/s;
+      - screen snapshots: Standard (as in lessons) or Lean. Lean means one snapshot every 10 s, one after each panel or document switch, and no extra snapshot per scroll. In lean mode the editor is masked: grey in the screenshot, emptied in the page copy, and its AOI is labelled `collab-editor:<id>#masked`. The document is rebuilt from its edit history instead.
+      Defaults keep today's values. The workspace loads the settings before sensing starts and clears them when it closes, so lessons never see them (integration point I9, decision D18).
+    - AOIs for every panel (brief, milestones, resources, sources, each document editor, chat, AI assistant, comments) were already in place from Prompt 5.
+    - New `COLLAB_DOC_VIEWPORT` event, every 5 s while reading. It records whose text is on screen as characters per author's user id, counted from the edit history items (counts only, never text). It is sent only while the tab is visible and focused and the learner gave input in the last 120 s. An untouched tab therefore still closes its session after 30 minutes of no input.
+    - New `COLLAB_WORKSPACE_OPENED` event, with the group, project and the capture settings in use.
+    - Sessions carry the collab context: every COLLAB_ event has the course on the event and the group and project in metadata. The new `collab_session_link` table joins each session to the group it worked in, written when the workspace opens and again when the session changes. Exports can join individual sessions to group data without touching the session table.
+    - Workspace activity keeps the learning session alive through the existing rules (activity events, clicks, keys, scrolling). Visibility and window-focus logging are global, so time away from GALS is captured in the workspace too (checked in the browser test).
+    - Action catalogue: the two new actions with payload definitions; all 26 COLLAB_ actions are in `docs/process-mining/ACTION_CATALOGUE.md`. The pop-up actions come with Prompt 10.
+  - New tables and migrations: `20261204100000_collab_sensing` adds `collab_session_link` and two `ActivityAction` values.
+  - New routes (see `docs/two-door/api-classification.md`):
+    - `GET /api/collab/courses/:courseId/capture` (PUBLIC);
+    - `POST /api/collab/groups/:groupId/session-link` (PUBLIC, students, own session only);
+    - the staff settings route now also takes `webcamKbps` and `snapshotMode` (PRIVATE).
+  - New flags and defaults: none. The settings are columns `webcam_kbps` and `snapshot_mode` on `collab_course_config`, which existed since Prompt 2; null means today's values.
+  - How to test by hand:
+    1. As the course teacher on the staff door, set "Workspace recording" to Lean and Lean, then Save.
+    2. As a student, open the workspace and allow the camera and tab sharing. The sensing banner and webcam preview appear, and calibration shows if the course has eye tracking on.
+    3. Type in a document, switch panels, then check replay snapshots in GALS Studio: the editor is grey and snapshots come about every 10 s.
+    4. Set both back to Standard.
+  - Fixes found by the tests:
+    - The workspace waits for the learning session (at most 5 s) before mounting the sensing wrapper. `BiometricsWrapper` renders its children bare until a session exists and wraps them afterwards, which would mount the workspace twice.
+    - The left panel has extra bottom padding, and the "Add a source" form scrolls into view when it opens. The webcam preview and the sensing panel float at the bottom left (as on lesson pages) and covered the end of the left panel.
+  - Verified:
+    - API tests: full suite 112 suites, 1,014 passed. New `collab-sensing.integration.spec.ts` (4) covers:
+      - defaults (null, 'default') for a collab course; 404 for an ordinary course and with the switch off;
+      - staff set 400 and lean, and back; invalid values, empty changes and students refused; the AI cap alone leaves the capture settings unchanged;
+      - session link for the student's own session only, once per session (count goes up); other students, other groups, staff and unknown sessions refused;
+      - `COLLAB_WORKSPACE_OPENED` and `COLLAB_DOC_VIEWPORT` accepted by the activity-log batch and stored with the collab context.
+    - Web unit tests (`e2e/collab-capture.unit.spec.ts`, 5, no browser):
+      - regression: with no overrides, the webcam stays at 800 kbit/s and no lean mode or mask is active;
+      - setting and clearing the overrides;
+      - a bad bitrate never replaces the default;
+      - authors in view from real Yjs edits by two writers (including a deletion), and unknown authors.
+    - Browser (each spec run on its own, with pauses for the login rate limit):
+      - `collab-sensing` (2):
+        - the workspace URL without the permission gate shows "Before you begin" and makes no workspace request;
+        - with the course on 400 and lean: the webcam records at 400 kbit/s; the session is linked; `COLLAB_WORKSPACE_OPENED` (lean, 400) and `COLLAB_DOC_VIEWPORT` (own characters in view) reach the activity log, with `RECORDING_STARTED`; a panel switch gives a `collab-switch` snapshot; editor AOIs are labelled `#masked`, the page copy is masked and does not contain the typed text; periodic snapshots are at least 9 s apart and there are no scroll-end snapshots; a hidden tab is logged on the workspace URL.
+      - `collab-isolation` (switch on, prompting-course student): the lesson still renders, and the webcam records at 800 kbit/s.
+      - `collab-chat`, `collab-ai`, `collab-paste`, `collab-workspace` and `collab-editor` pass with sensing in the workspace. These specs now start Chromium with a fake camera and treat eye-tracking calibration as already skipped; `collab-sensing` presses the real Skip button. "Close" locators are exact, since the webcam preview adds a "Close preview" button.
+      - The editor test types on three separate lines (see open questions).
+    - Bundle check: student entry +2,697 bytes, staff entry +4,208 (was +1,454 and +2,936; limit +5,120). The growth is the override reads and masking code in the recorders, which every page loads. Two-door checks pass. Lint passes (warnings only, in older files).
+  - Open questions:
+    - Staff entry headroom is now under 1 KB. Prompts 10 and 11 must keep new code in the lazy chunks, or the limit needs a decision.
+    - Eye tracking and pupil size are on for the demo course (its course settings, switched on 3 Dec). The workspace now shows the calibration screen at the first visit of a session. Decide per study course whether eye tracking is wanted in the workspace.
+    - Typing at exactly the same spot: when several members type at the same moment at the end of the same paragraph, a caret can jump past a teammate's new text (the editor binding remaps the caret on remote changes). Nothing is lost, but words can interleave. Seen when sensing slowed typing in three browsers at once. Worth a look before a real study.
+    - The demo group has many test documents and pinned files from test runs. Clear them before a demo (Prompt 11 runbook).

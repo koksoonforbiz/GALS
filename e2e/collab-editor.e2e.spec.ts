@@ -14,13 +14,28 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 
 const PASSWORD = process.env.E2E_COLLAB_PASSWORD;
-test.use({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173' });
+// The workspace has lesson sensing since Prompt 9 (webcam with the camera guard).
+test.use({
+  baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:5173',
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  },
+});
 test.skip(!PASSWORD, 'set E2E_COLLAB_PASSWORD');
 test.setTimeout(180_000);
 
 async function member(browser: Browser, login: string): Promise<Page> {
   const ctx = await browser.newContext({ permissions: ['camera', 'microphone'] });
   await ctx.addInitScript(() => sessionStorage.setItem('gals:permissions_granted', '1'));
+  // Lesson sensing runs in the workspace since Prompt 9. This test is not about
+  // eye tracking: treat calibration as already done (or skipped) this session,
+  // as the app remembers after the learner skips it (collab-sensing covers the screen).
+  await ctx.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      return key.startsWith('gals:eye-calibration-done:') ? '1' : get.call(this, key);
+    };
+  });
   const page = await ctx.newPage();
   await page.goto('/student.html');
   await page.getByPlaceholder('you@example.com or your login ID').fill(login);
@@ -73,10 +88,22 @@ test('three members edit at once, offline edits merge, other groups are refused'
     });
   }
 
-  // Simultaneous typing.
+  // Simultaneous typing, each member on a line of their own. (Three carets at
+  // exactly the same spot can make one jump past a teammate's new text: the
+  // editor binding remaps the caret on remote changes; see PROGRESS.md, Prompt 9.)
+  await editor(a).click();
+  await a.keyboard.type('line-1');
+  await a.keyboard.press('Enter');
+  await a.keyboard.type('line-2');
+  await a.keyboard.press('Enter');
+  await a.keyboard.type('line-3');
+  for (const p of [b, c]) await expect(editor(p)).toContainText('line-3', { timeout: 20_000 });
   await Promise.all(
     [a, b, c].map(async (p, i) => {
-      await editor(p).click();
+      await editor(p)
+        .locator('p')
+        .filter({ hasText: `line-${i + 1}` })
+        .click();
       await p.keyboard.press('End');
       await p.keyboard.type(` member${i + 1}-text`, { delay: 15 });
     }),

@@ -154,7 +154,9 @@ export type ActivityAction =
   | 'COLLAB_AI_SHARED'
   | 'COLLAB_AI_PASTE_MATCHED'
   | 'COLLAB_PASTE_WITH_SOURCE'
-  | 'COLLAB_SOURCE_ADDED';
+  | 'COLLAB_SOURCE_ADDED'
+  | 'COLLAB_WORKSPACE_OPENED'
+  | 'COLLAB_DOC_VIEWPORT';
 
 export interface ActivityEvent {
   action: ActivityAction;

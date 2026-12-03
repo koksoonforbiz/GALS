@@ -56,7 +56,11 @@ interface Project {
 interface Overview {
   course: { id: string; title: string };
   flags: Record<string, boolean>;
-  config?: { aiDailyCap: number | null } | null;
+  config?: {
+    aiDailyCap: number | null;
+    webcamKbps?: number | null;
+    snapshotMode?: string | null;
+  } | null;
   students: Person[];
   projects: Project[];
 }
@@ -152,6 +156,13 @@ export default function CollabAdminPanel({ courseId }: { courseId: string }) {
       </section>
 
       <AiCapSetting courseId={courseId} current={data.config?.aiDailyCap ?? null} run={run} />
+
+      <SensingSetting
+        courseId={courseId}
+        webcamKbps={data.config?.webcamKbps ?? null}
+        snapshotMode={data.config?.snapshotMode === 'lean' ? 'lean' : 'default'}
+        run={run}
+      />
 
       <GroupsOverview courseId={courseId} />
 
@@ -598,6 +609,78 @@ function GroupsOverview({ courseId }: { courseId: string }) {
           </tbody>
         </table>
       )}
+    </section>
+  );
+}
+
+/**
+ * Workspace recording (Prompt 9): webcam bitrate and replay snapshots. The
+ * defaults are the values every other course uses; lessons never read these.
+ */
+function SensingSetting({
+  courseId,
+  webcamKbps,
+  snapshotMode,
+  run,
+}: {
+  courseId: string;
+  webcamKbps: number | null;
+  snapshotMode: 'default' | 'lean';
+  run: (fn: () => Promise<unknown>) => Promise<void>;
+}) {
+  const [kbps, setKbps] = useState(String(webcamKbps ?? 800));
+  const [mode, setMode] = useState(snapshotMode);
+  useEffect(() => setKbps(String(webcamKbps ?? 800)), [webcamKbps]);
+  useEffect(() => setMode(snapshotMode), [snapshotMode]);
+  const changed = kbps !== String(webcamKbps ?? 800) || mode !== snapshotMode;
+  return (
+    <section className="rounded-lg border border-gray-200 p-4" data-testid="collab-sensing-setting">
+      <h3 className="mb-1 text-sm font-semibold text-gray-900">Workspace recording</h3>
+      <p className="mb-2 text-xs text-gray-500">
+        The workspace uses the same permission check, webcam, eye tracking and screen snapshots as
+        lessons. These settings apply to this course&apos;s workspace only.
+      </p>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-1">
+          Webcam quality
+          <select
+            value={kbps}
+            onChange={(e) => setKbps(e.target.value)}
+            aria-label="Webcam quality"
+            className="rounded border border-gray-300 px-1 py-0.5"
+          >
+            <option value="800">Standard (800 kbit/s)</option>
+            <option value="400">Lean (400 kbit/s)</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-1">
+          Screen snapshots
+          <select
+            value={mode}
+            onChange={(e) => setMode(e.target.value === 'lean' ? 'lean' : 'default')}
+            aria-label="Screen snapshots"
+            className="rounded border border-gray-300 px-1 py-0.5"
+          >
+            <option value="default">Standard (as in lessons)</option>
+            <option value="lean">Lean (every 10 s and on each switch, document masked)</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={!changed}
+          onClick={() =>
+            void run(() =>
+              api.patch(`/collab/admin/courses/${courseId}/settings`, {
+                webcamKbps: Number(kbps),
+                snapshotMode: mode,
+              }),
+            )
+          }
+          className="rounded bg-blue-600 px-3 py-1 text-sm text-white disabled:opacity-40"
+        >
+          Save
+        </button>
+      </div>
     </section>
   );
 }

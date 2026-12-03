@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { useActivityLog } from '../../../lib/activity-log';
 import { useRealtimeEvent, type GroupRealtime } from './realtime';
@@ -182,6 +182,12 @@ export default function SourcesPanel({
   const { track } = useActivityLog();
   const [data, setData] = useState<SourcesData | null>(null);
   const [adding, setAdding] = useState(false);
+  // The form opens at the bottom of the left panel, where the sensing widgets
+  // float: bring it into the middle of the panel.
+  const formRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (adding) formRef.current?.scrollIntoView({ block: 'center' });
+  }, [adding]);
   const load = useCallback(async () => {
     try {
       setData(await api.get<SourcesData>(`/collab/groups/${groupId}/sources`));
@@ -245,7 +251,7 @@ export default function SourcesPanel({
       )}
       {canWrite &&
         (adding ? (
-          <div className="mt-2">
+          <div className="mt-2" ref={formRef}>
             <SourceForm
               submitLabel="Add"
               onCancel={() => setAdding(false)}

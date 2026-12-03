@@ -19,6 +19,12 @@ const STUDENT_URL = process.env.E2E_BASE_URL ?? 'http://localhost:5173';
 const STAFF_URL = process.env.E2E_STAFF_URL ?? 'http://localhost:5174';
 test.skip(!PASSWORD, 'set E2E_COLLAB_PASSWORD');
 test.setTimeout(180_000);
+// The workspace has lesson sensing since Prompt 9 (webcam with the camera guard).
+test.use({
+  launchOptions: {
+    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+  },
+});
 
 async function signIn(browser: Browser, base: string, entry: string, login: string): Promise<Page> {
   const ctx = await browser.newContext({
@@ -26,6 +32,15 @@ async function signIn(browser: Browser, base: string, entry: string, login: stri
     viewport: { width: 1280, height: 800 },
   });
   await ctx.addInitScript(() => sessionStorage.setItem('gals:permissions_granted', '1'));
+  // Lesson sensing runs in the workspace since Prompt 9. This test is not about
+  // eye tracking: treat calibration as already done (or skipped) this session,
+  // as the app remembers after the learner skips it (collab-sensing covers the screen).
+  await ctx.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      return key.startsWith('gals:eye-calibration-done:') ? '1' : get.call(this, key);
+    };
+  });
   const page = await ctx.newPage();
   await page.goto(`${base}${entry}`);
   await page.getByPlaceholder('you@example.com or your login ID').fill(login);
@@ -85,7 +100,7 @@ test('submission, dataset viewer and the read-only teacher view', async ({ brows
   await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
   await expect(a.getByTestId('collab-dataset-preview')).toBeVisible({ timeout: 15_000 });
   await expect(a.getByTestId('collab-dataset-preview').locator('th').first()).toHaveText('quarter');
-  await a.getByRole('button', { name: 'Close' }).click();
+  await a.getByRole('button', { name: 'Close', exact: true }).click();
 
   // A teammate sees the submission.
   const b = await signIn(browser, STUDENT_URL, '/student.html', 'demo.collab02');

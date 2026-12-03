@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { api } from '../api';
 import { peekPermittedScreenStream } from '../biometrics/permittedStreams';
+import { getCaptureOverrides, REPLAY_SNAPSHOT_EVENT } from '../recording/captureOverrides';
 
 const API_BASE = '/api';
 const FLUSH_INTERVAL_MS = 10_000;
@@ -171,11 +172,16 @@ function captureAois(): ReplayAoiRect[] | undefined {
   try {
     const nodes = document.querySelectorAll<HTMLElement>('[data-replay-region]');
     if (nodes.length === 0) return undefined;
+    // Collab workspace, lean mode (I9): a region whose pixels are masked in
+    // the screenshot is labelled "<region>#masked" (its content is rebuilt
+    // from another record). Empty selector everywhere else: labels unchanged.
+    const maskSelector = getCaptureOverrides().maskSelector;
     const rects: ReplayAoiRect[] = [];
     nodes.forEach((node) => {
       try {
-        const region = node.getAttribute('data-replay-region');
-        if (!region) return;
+        const label = node.getAttribute('data-replay-region');
+        if (!label) return;
+        const region = maskSelector && node.matches(maskSelector) ? `${label}#masked` : label;
         const r = node.getBoundingClientRect();
         // Clamp negatives (a region scrolled above the viewport top
         // can report negative width/height in some edge cases) but
@@ -889,6 +895,16 @@ function serializeDocument(capturedPdfPages: Set<number>): string {
 
   clone.querySelectorAll('script').forEach((node) => node.remove());
   clone.querySelectorAll('noscript').forEach((node) => node.remove());
+  const maskSelector = getCaptureOverrides().maskSelector;
+  if (maskSelector) {
+    try {
+      clone.querySelectorAll(maskSelector).forEach((node) => {
+        node.innerHTML = '<div data-replay-masked="1">[masked: rebuilt from its own record]</div>';
+      });
+    } catch {
+      // Capture failure must never block a snapshot.
+    }
+  }
 
   let head = clone.querySelector('head');
   if (!head) {
@@ -936,6 +952,7 @@ export function useSessionReplayRecorder({
   const gentleRef = useRef(gentle);
   gentleRef.current = gentle;
   const lastGentleRef = useRef(0);
+  const lastLeanRef = useRef(0);
   const bufferRef = useRef<ReplaySnapshotPayload[]>([]);
   const lastSerializedRef = useRef('');
   // Session-scoped: which PDF page numbers have already had their image
@@ -1038,6 +1055,22 @@ export function useSessionReplayRecorder({
     if (!ctx) return undefined;
 
     ctx.drawImage(video, 0, 0, width, height);
+    const maskSelector = getCaptureOverrides().maskSelector;
+    if (maskSelector) {
+      try {
+        // The tab capture shows the viewport, so CSS px scale to frame px.
+        const sx = width / Math.max(1, window.innerWidth);
+        const sy = height / Math.max(1, window.innerHeight);
+        ctx.fillStyle = '#d1d5db';
+        document.querySelectorAll<HTMLElement>(maskSelector).forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0)
+            ctx.fillRect(r.left * sx, r.top * sy, r.width * sx, r.height * sy);
+        });
+      } catch {
+        // Capture failure must never block a snapshot.
+      }
+    }
     return canvas.toDataURL('image/jpeg', SCREENSHOT_JPEG_QUALITY);
   }, []);
 
@@ -1172,6 +1205,12 @@ export function useSessionReplayRecorder({
       }
     };
     const onRouteChange = () => captureSnapshot('route');
+    // One snapshot on request (collab workspace panel or document switch, lean mode only).
+    const onSnapshotRequest = (e: Event) => {
+      if (!getCaptureOverrides().snapshotIntervalMs) return;
+      const detail = (e as CustomEvent<unknown>).detail;
+      captureSnapshot(typeof detail === 'string' ? detail.slice(0, 40) : 'requested');
+    };
 
     // `scroll` doesn't bubble, but IS delivered to a capture-phase listener
     // on an ancestor — this catches scrolling in any inner container (the
@@ -1181,6 +1220,8 @@ export function useSessionReplayRecorder({
     // Debounced so a single settle-triggered capture fires once scrolling
     // actually stops, not once per scroll tick.
     const onScroll = () => {
+      // Lean mode (collab workspace, I9): no extra snapshot per scroll.
+      if (getCaptureOverrides().snapshotIntervalMs) return;
       if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
       scrollEndTimerRef.current = setTimeout(() => {
         scrollEndTimerRef.current = undefined;
@@ -1206,6 +1247,7 @@ export function useSessionReplayRecorder({
     window.addEventListener('popstate', onRouteChange);
     window.addEventListener('hashchange', onRouteChange);
     window.addEventListener('ats:route-change', onRouteChange);
+    window.addEventListener(REPLAY_SNAPSHOT_EVENT, onSnapshotRequest);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -1215,6 +1257,15 @@ export function useSessionReplayRecorder({
       void flush(false);
     }, FLUSH_INTERVAL_MS);
     periodicTimerRef.current = setInterval(() => {
+      // Lean mode (collab workspace, I9): one periodic snapshot per interval.
+      const leanMs = getCaptureOverrides().snapshotIntervalMs;
+      if (leanMs) {
+        const t = performance.now();
+        if (t - lastLeanRef.current < leanMs) return;
+        lastLeanRef.current = t;
+        captureSnapshot('periodic');
+        return;
+      }
       if (!gentleRef.current) {
         captureSnapshot('periodic');
         return;
@@ -1235,6 +1286,7 @@ export function useSessionReplayRecorder({
       window.removeEventListener('popstate', onRouteChange);
       window.removeEventListener('hashchange', onRouteChange);
       window.removeEventListener('ats:route-change', onRouteChange);
+      window.removeEventListener(REPLAY_SNAPSHOT_EVENT, onSnapshotRequest);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('visibilitychange', onVisibilityChange);

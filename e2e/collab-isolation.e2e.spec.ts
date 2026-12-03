@@ -31,6 +31,20 @@ test.skip(!LOGIN || !PASSWORD, 'set E2E_STUDENT_LOGIN and E2E_STUDENT_PASSWORD')
 
 test(`existing course unaffected (COLLAB_ENABLED=${COLLAB_ON})`, async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('gals:permissions_granted', '1'));
+  // Prompt 9 regression: the webcam bitrate an existing course records with.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __recOpts: MediaRecorderOptions[] };
+    w.__recOpts = [];
+    const Orig = window.MediaRecorder;
+    if (!Orig) return;
+    class Spy extends Orig {
+      constructor(stream: MediaStream, options?: MediaRecorderOptions) {
+        super(stream, options);
+        w.__recOpts.push(options ?? {});
+      }
+    }
+    window.MediaRecorder = Spy;
+  });
   const collabRequests: string[] = [];
   page.on('request', (r) => {
     // API and WebSocket paths only (not Vite's dev-mode /src/.../collab/ modules).
@@ -71,6 +85,17 @@ test(`existing course unaffected (COLLAB_ENABLED=${COLLAB_ON})`, async ({ page }
     await page.getByRole('button', { name: 'How Language Models See Text' }).click();
   }
   await expect(page.locator('.il-root')).toBeVisible();
+  // Prompt 9: collab capture overrides never reach an existing course: 800 kbit/s.
+  await expect
+    .poll(
+      () => page.evaluate(() => (window as unknown as { __recOpts: unknown[] }).__recOpts.length),
+      { timeout: 30_000 },
+    )
+    .toBeGreaterThan(0);
+  const recOpts = await page.evaluate(
+    () => (window as unknown as { __recOpts: MediaRecorderOptions[] }).__recOpts,
+  );
+  expect(recOpts.every((o) => o.videoBitsPerSecond === 800_000)).toBe(true);
   // Since Prompt 3 the course page asks whether the course is collab: one
   // health check (404 while off) and, when on, the course context (404 for a
   // course that is not collab). Nothing else.

@@ -24,6 +24,7 @@ import { CollabStaffGuard } from './collab-staff.guard';
 import { CollabChatService } from './collab-chat.service';
 import { CollabAttachmentsService } from './collab-attachments.service';
 import { CollabAiService } from './collab-ai.service';
+import { CollabSensingService } from './collab-sensing.service';
 
 interface StaffReq {
   user: { id: string; role: string };
@@ -32,7 +33,16 @@ interface StaffReq {
 
 const title = z.string().trim().min(1).max(200);
 const RemoveContent = z.object({ reason: z.string().trim().min(3).max(500) });
-const Settings = z.object({ aiDailyCap: z.number().int().min(1).max(1000).nullable() });
+const Settings = z
+  .object({
+    aiDailyCap: z.number().int().min(1).max(1000).nullable().optional(),
+    webcamKbps: z
+      .union([z.literal(400), z.literal(800)])
+      .nullable()
+      .optional(),
+    snapshotMode: z.enum(['default', 'lean']).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
 const CreateCourse = z.object({ title, description: z.string().max(5000).optional() });
 const SetFlag = z.object({
   flag: z.enum(COLLAB_FLAGS as [CollabFlag, ...CollabFlag[]]),
@@ -84,6 +94,7 @@ export class CollabAdminController {
     private readonly chat: CollabChatService,
     private readonly attachments: CollabAttachmentsService,
     private readonly ai: CollabAiService,
+    private readonly sensing: CollabSensingService,
   ) {}
 
   @Post('courses')
@@ -258,13 +269,28 @@ export class CollabAdminController {
     return { conversations: await this.ai.staffConversations(groupId) };
   }
 
-  /** Course settings: AI questions per student per day (null = no extra cap). */
+  /**
+   * Course settings: AI questions per student per day (null = no extra cap);
+   * workspace webcam bitrate and replay snapshot mode (Prompt 9). Fields left
+   * out stay as they are.
+   */
   @Patch('courses/:courseId/settings')
   @UseGuards(CollabStaffGuard)
-  settings(
+  async settings(
     @Param('courseId', new ParseUUIDPipe()) courseId: string,
     @Body(new ZodValidationPipe(Settings)) dto: z.infer<typeof Settings>,
   ) {
-    return this.ai.setDailyCap(courseId, dto.aiDailyCap);
+    const out: Record<string, unknown> = {};
+    if (dto.aiDailyCap !== undefined)
+      Object.assign(out, await this.ai.setDailyCap(courseId, dto.aiDailyCap));
+    if (dto.webcamKbps !== undefined || dto.snapshotMode !== undefined)
+      Object.assign(
+        out,
+        await this.sensing.setCaptureSettings(courseId, {
+          webcamKbps: dto.webcamKbps,
+          snapshotMode: dto.snapshotMode,
+        }),
+      );
+    return out;
   }
 }

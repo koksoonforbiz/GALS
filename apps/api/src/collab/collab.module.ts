@@ -20,6 +20,7 @@ import { CollabHomeService } from './collab-home.service';
 import { CollabStaffGuard } from './collab-staff.guard';
 import { CollabConfigService } from './collab-config.service';
 import { CollabController } from './collab.controller';
+import { CollabSensingService } from './collab-sensing.service';
 import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
 
 /**
@@ -52,6 +53,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabCommentsService,
     CollabAiService,
     CollabPasteService,
+    CollabSensingService,
     CollabEnabledGuard,
     CollabAccessGuard,
     CollabStaffGuard,

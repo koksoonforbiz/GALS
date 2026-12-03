@@ -12,6 +12,11 @@ import { api } from '../../../lib/api';
 import { useActivityLog } from '../../../lib/activity-log';
 import { COLLAB_COLORS, colorFor } from './collabColors';
 import { addTransaction, emptyWindow, hasEdits } from './editCapture';
+import { authorsInView, clientsInView } from './viewportCapture';
+import { lastInputAt, T_IDLE_MS } from '../../../lib/capture/activeTime';
+
+/** COLLAB_DOC_VIEWPORT cadence while reading (DESIGN.md section 7). */
+const VIEWPORT_MS = 5_000;
 import {
   AI_INSERT_META,
   AiSource,
@@ -126,6 +131,8 @@ export interface DocEditorProps {
   projectId?: string;
   access: 'write' | 'read';
   me: { id: string; name: string };
+  /** Group members, to turn authors in view into user ids (Prompt 9). */
+  members?: Array<{ id: string; name: string }>;
 }
 
 function wsUrl(): string {
@@ -185,6 +192,7 @@ function DocEditorLive({
   projectId,
   access,
   me,
+  members,
   conn,
   onReady,
   onCommentRequest,
@@ -350,6 +358,57 @@ function DocEditorLive({
       window.clearInterval(timer);
     };
   }, [ydoc, documentId, groupId, courseId, projectId, access, track]);
+
+  // Capture: whose text is in view, every 5 s while reading (Prompt 9). Only
+  // while the tab is visible and focused and the learner gave input in the
+  // last 120 s (the lesson idle rule), so an untouched tab never keeps a
+  // session open. Not while an earlier version is shown.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const membersRef = useRef(members ?? []);
+  membersRef.current = members ?? [];
+  const viewingRef = useRef(false);
+  viewingRef.current = !!viewing;
+  useEffect(() => {
+    if (!editor) return;
+    const fragment = ydoc.getXmlFragment('default');
+    let last = Date.now();
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const windowMs = now - last;
+      last = now;
+      const input = lastInputAt();
+      if (document.hidden || !document.hasFocus() || input == null || now - input >= T_IDLE_MS)
+        return;
+      const container = scrollRef.current;
+      if (!container || editor.isDestroyed || viewingRef.current) return;
+      try {
+        const { byClient, blocks } = clientsInView(editor.view, fragment, container);
+        if (!blocks) return;
+        const { authors, own, others } = authorsInView(
+          byClient,
+          (c) => (c === ydoc.clientID ? me.name : pud.getUserByClientId(c)),
+          membersRef.current,
+          me.id,
+        );
+        track('COLLAB_DOC_VIEWPORT', {
+          courseId,
+          metadata: {
+            documentId,
+            groupId,
+            projectId,
+            authorsInView: authors,
+            ownCharsInView: own,
+            othersCharsInView: others,
+            blocksInView: blocks,
+            windowMs,
+          },
+        });
+      } catch {
+        // capture never blocks the learner
+      }
+    }, VIEWPORT_MS);
+    return () => window.clearInterval(timer);
+  }, [editor, ydoc, pud, documentId, groupId, courseId, projectId, me.id, me.name, track]);
 
   const binding = () => (editor ? ySyncPluginKey.getState(editor.state)?.binding : null);
 
@@ -593,8 +652,10 @@ function DocEditorLive({
 
       <div className="flex min-h-0 flex-1">
         <div
+          ref={scrollRef}
           className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
           data-replay-region={`collab-editor:${documentId}`}
+          data-replay-mask="editor"
           onCopy={markCopy}
           onCut={markCopy}
         >

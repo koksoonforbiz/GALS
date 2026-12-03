@@ -3,6 +3,7 @@ import { api } from '../api';
 import { toWallTime } from '../biometrics/time';
 import { mediaStreamRegistry } from '../biometrics/mediaStreamRegistry';
 import { takePermittedWebcamStream } from '../biometrics/permittedStreams';
+import { webcamBitsPerSecond } from './captureOverrides';
 
 export interface RecordingState {
   isActive: boolean;
@@ -156,7 +157,8 @@ export function useWebcamRecording(
       const mimeType = getPreferredMimeType();
       const recorder = new MediaRecorder(stream, {
         mimeType,
-        videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+        // The collab workspace may lower it per course (I9); elsewhere the default.
+        videoBitsPerSecond: webcamBitsPerSecond(VIDEO_BITS_PER_SECOND),
       });
       mediaRecorderRef.current = recorder;
 

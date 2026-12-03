@@ -389,6 +389,8 @@ enum ActivityAction {
   COLLAB_AI_PASTE_MATCHED
   COLLAB_PASTE_WITH_SOURCE
   COLLAB_SOURCE_ADDED
+  COLLAB_WORKSPACE_OPENED
+  COLLAB_DOC_VIEWPORT
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4728,4 +4730,24 @@ model CollabCopyEvent {
 
   @@index([userId, createdAt])
   @@map("collab_copy_event")
+}
+
+/// Joins a learner's session to the collab group they worked in (Prompt 9), so
+/// research exports can join individual sessions to group data. One row per
+/// session and group; no foreign keys into existing tables (isolation contract).
+model CollabSessionLink {
+  id          String   @id @default(uuid()) @db.Uuid
+  sessionId   String   @map("session_id") @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  courseId    String   @map("course_id") @db.Uuid
+  projectId   String   @map("project_id") @db.Uuid
+  groupId     String   @map("group_id") @db.Uuid
+  openedCount Int      @default(1) @map("opened_count")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz
+  lastSeenAt  DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+
+  @@unique([sessionId, groupId])
+  @@index([groupId, firstSeenAt])
+  @@index([userId, firstSeenAt])
+  @@map("collab_session_link")
 }

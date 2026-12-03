@@ -1479,6 +1479,24 @@ export const ACTION_CATALOGUE = {
   // Collaborative project course, shared documents (docs/collab/DESIGN.md
   // section 7). Ids, counts and lengths only: document text lives in the
   // collab tables (collab_doc_update), never in the event stream.
+  /**
+   * The group workspace was opened. Every COLLAB_ event carries the collab
+   * context: courseId on the event, groupId and projectId in metadata; the
+   * session is also joined to the group in collab_session_link (Prompt 9).
+   */
+  COLLAB_WORKSPACE_OPENED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { groupId: 'string', projectId: 'string' },
+    optional: {
+      documentCount: 'number',
+      memberCount: 'number',
+      snapshotMode: 'string',
+      webcamKbps: 'number',
+    },
+  },
   /** A shared document tab was opened in the group workspace. */
   COLLAB_DOC_OPENED: {
     level: 'ACT',
@@ -1506,6 +1524,25 @@ export const ACTION_CATALOGUE = {
       blocksTouched: 'number',
       windowMs: 'number',
       projectId: 'string',
+    },
+  },
+  /**
+   * Every 5 s while the learner reads a shared document (tab visible and
+   * focused, input in the last 120 s): whose text is in view, as characters
+   * per author user id over the blocks on screen. Counts only, never text.
+   */
+  COLLAB_DOC_VIEWPORT: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'interval',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { documentId: 'string', groupId: 'string', authorsInView: 'object' },
+    optional: {
+      projectId: 'string',
+      ownCharsInView: 'number',
+      othersCharsInView: 'number',
+      blocksInView: 'number',
+      windowMs: 'number',
     },
   },
   /** An earlier version of a shared document was opened (read-only). */

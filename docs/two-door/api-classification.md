@@ -967,7 +967,7 @@ Added in Prompt 7 (2026-12-03): `CollabAiController` (`collab/collab-ai.controll
 | POST   | `/api/collab/ai/links`                       | **PUBLIC** | Record an insert into a group document or a share to the caller's own chat message; another member's reply answers 404.                |
 | POST   | `/api/collab/groups/:groupId/ai/paste-match` | **PUBLIC** | Pasted text matched against the caller's own replies only; creates a `paste_match` link; the text itself is not stored.                |
 
-Staff only, `CollabAdminController` (**private** door): `GET /api/collab/admin/groups/:groupId/ai-conversations` (every member's conversation, read only) and `PATCH /api/collab/admin/courses/:courseId/settings` (`aiDailyCap`).
+Staff only, `CollabAdminController` (**private** door): `GET /api/collab/admin/groups/:groupId/ai-conversations` (every member's conversation, read only) and `PATCH /api/collab/admin/courses/:courseId/settings` (`aiDailyCap`; since Prompt 9 also `webcamKbps` 400 or 800 and `snapshotMode` default or lean).
 
 Added in Prompt 8 (2026-12-03): `CollabPasteController` (`collab/collab-paste.controller.ts`), same class guards; writes `@Roles('student')`, reads also staff (read only).
 
@@ -979,6 +979,13 @@ Added in Prompt 8 (2026-12-03): `CollabPasteController` (`collab/collab-paste.co
 | GET    | `/api/collab/groups/:groupId/sources`      | **PUBLIC** | The Sources panel: sources grouped by website, who used them and where.                                                    |
 | POST   | `/api/collab/groups/:groupId/sources`      | **PUBLIC** | A source added by hand.                                                                                                    |
 | POST   | `/api/collab/copy-events`                  | **PUBLIC** | Stub for the optional browser extension (Prompt 14): page address and copied text; only a hash of the text is stored.      |
+
+Added in Prompt 9 (2026-12-04): two routes on `CollabController` (`collab/collab.controller.ts`), class guard `CollabEnabledGuard`.
+
+| Method | Path                                       | Roles                   | Guards                                      | Door       | Notes                                                                                             |
+| ------ | ------------------------------------------ | ----------------------- | ------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| GET    | `/api/collab/courses/:courseId/capture`    | student, teacher, admin | JwtAuthGuard, RolesGuard, CollabAccessGuard | **PUBLIC** | Workspace capture settings: `webcamKbps` (null = 800) and `snapshotMode` ('default' or 'lean').   |
+| POST   | `/api/collab/groups/:groupId/session-link` | student                 | JwtAuthGuard, RolesGuard                    | **PUBLIC** | Joins the caller's own session to the group (`collab_session_link`), members only; 30 per minute. |
 
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 

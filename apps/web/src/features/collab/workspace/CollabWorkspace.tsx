@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -16,6 +16,13 @@ import type { PasteChipData } from './editorExtensions';
 import { useRealtimeEvent } from './realtime';
 import { useGroupRealtime } from './realtime';
 import type { Attachment, StaffCollabActions } from './chatModel';
+import { requestReplaySnapshot } from '../../../lib/recording/captureOverrides';
+
+/** Course capture settings (Prompt 9); null when they could not be loaded (today's defaults). */
+export interface CaptureSettings {
+  webcamKbps: number | null;
+  snapshotMode: 'default' | 'lean';
+}
 
 /**
  * Group workspace (Prompts 4 and 5). Three panels like the lesson page:
@@ -88,11 +95,17 @@ function formatDate(iso: string | null): string {
 export default function CollabWorkspace({
   backTo,
   staffActions,
-}: { backTo?: (courseId: string) => string; staffActions?: StaffCollabActions } = {}) {
+  capture,
+}: {
+  backTo?: (courseId: string) => string;
+  staffActions?: StaffCollabActions;
+  /** Given by the student route (StudentWorkspaceRoute.tsx) once the settings are loaded. */
+  capture?: CaptureSettings | null;
+} = {}) {
   const { courseId = '', groupId = '' } = useParams<{ courseId: string; groupId: string }>();
   const staffView = backTo !== undefined;
   const { user } = useAuth();
-  const { track } = useActivityLog();
+  const { track, sessionId } = useActivityLog();
   const [ws, setWs] = useState<WorkspaceData | null>(null);
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [subs, setSubs] = useState<Submission[]>([]);
@@ -142,6 +155,42 @@ export default function CollabWorkspace({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Capture (Prompt 9): the workspace opened, with the collab context; the
+  // session joined to the group (again whenever the session changes, for
+  // example after 30 minutes idle), so exports can join sessions to groups.
+  const loaded = !!ws;
+  const projectId = ws?.project.id;
+  useEffect(() => {
+    if (!loaded || staffView || !projectId) return;
+    track('COLLAB_WORKSPACE_OPENED', {
+      courseId,
+      metadata: {
+        groupId,
+        projectId,
+        documentCount: docs.length,
+        memberCount: ws?.group.members.length ?? 0,
+        snapshotMode: capture?.snapshotMode ?? 'default',
+        webcamKbps: capture?.webcamKbps ?? 800,
+      },
+    });
+    // once per open workspace
+  }, [loaded, staffView, groupId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!loaded || staffView || !sessionId) return;
+    void api.post(`/collab/groups/${groupId}/session-link`, { sessionId }).catch(() => undefined); // capture never blocks the learner
+  }, [loaded, staffView, sessionId, groupId]);
+
+  // Lean replay snapshots (Prompt 9): one after each panel or document switch.
+  const firstSwitch = useRef(true);
+  useEffect(() => {
+    if (firstSwitch.current) {
+      firstSwitch.current = false;
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => requestReplaySnapshot('collab-switch'));
+    return () => window.cancelAnimationFrame(raf);
+  }, [active, rightTab, leftOpen, rightOpen, briefOpen, viewing?.id, viewingPinned?.id]);
 
   const loadPinned = useCallback(async () => {
     try {
@@ -343,7 +392,9 @@ export default function CollabWorkspace({
         {/* Left panel */}
         {leftOpen ? (
           <aside
-            className="w-72 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 p-3 text-sm"
+            // pb-28: room to scroll the last items clear of the sensing widgets
+            // (webcam preview, sensing panel) that float at the bottom left.
+            className="w-72 shrink-0 overflow-y-auto border-r border-gray-200 bg-gray-50 p-3 pb-28 text-sm"
             data-testid="collab-left-panel"
           >
             <div className="mb-2 flex justify-end">
@@ -593,6 +644,7 @@ export default function CollabWorkspace({
                 projectId={ws.project.id}
                 access={ws.access}
                 me={{ id: user.id, name: user.name }}
+                members={ws.group.members}
                 onReady={onEditorReady}
                 onCommentRequest={onCommentRequest}
                 onPaste={onPaste}

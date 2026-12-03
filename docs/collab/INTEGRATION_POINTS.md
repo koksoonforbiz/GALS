@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 8 (2026-12-03).
+Status as of Prompt 9 (2026-12-04).
 
 ## In place
 
@@ -41,8 +41,11 @@ Status as of Prompt 8 (2026-12-03).
 | I3e | Same action enums and catalogue as I3 | two new actions `COLLAB_PASTE_WITH_SOURCE`, `COLLAB_SOURCE_ADDED` (migration `20261203190000_collab_paste_sources`, plus `collab_paste_provenance`, `collab_source`, `collab_copy_event`) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts` |
 | docs | `docs/collab/clipboard-spike.html` | standalone clipboard test page for people to run in each browser | Not part of any build or deployment | n/a |
 
+| I9 | `apps/web/src/lib/recording/useWebcamRecording.ts`, `apps/web/src/lib/interaction-log/useSessionReplayRecorder.ts`, new `apps/web/src/lib/recording/captureOverrides.ts` | the webcam bitrate is read through `webcamBitsPerSecond(VIDEO_BITS_PER_SECOND)`; the replay recorder reads optional overrides: lean interval (periodic snapshots 10 s apart, no scroll-end snapshots, one snapshot on request through a window event), a mask selector (masked pixels in the screenshot, emptied in the DOM copy, AOI labelled `<region>#masked`) | The overrides are empty unless the collab workspace route set them from its course settings; it clears them when it closes. Empty overrides: the existing constants and code paths run unchanged | `e2e/collab-capture.unit.spec.ts` (defaults with nothing set); `e2e/collab-isolation.e2e.spec.ts` (prompting-course lesson records at 800 kbit/s with the collab switch on); `e2e/collab-sensing.e2e.spec.ts` (workspace at 400 kbit/s, lean snapshots) |
+| I4b | `apps/web/src/routes/studentRoutes.tsx` | the workspace route now loads the lazy `StudentWorkspaceRoute` (course capture settings, then `BiometricsWrapper` around the workspace, as on lesson pages) | Collab path only; `BiometricsWrapper` itself is unchanged | `e2e/collab-sensing.e2e.spec.ts`; bundle-size check |
+| I3f | Same action enums and catalogue as I3 | two new actions `COLLAB_WORKSPACE_OPENED`, `COLLAB_DOC_VIEWPORT` (migration `20261204100000_collab_sensing`, plus `collab_session_link`) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts`; `collab-sensing.integration.spec.ts` |
+| I13 | `student_sessions` (existing table, read only) | `POST /api/collab/groups/:groupId/session-link` reads a session's owner before writing `collab_session_link` | Read only; no column or row of the session table changes | `collab-sensing.integration.spec.ts` |
+
 ## Planned (from DESIGN.md section 2)
 
-| # | File | Prompt | Proof to add |
-|---|---|---|---|
-| I9 | `useWebcamRecording.ts`, `useSessionReplayRecorder.ts` (collab-only overrides) | 9 | regression test: defaults for an existing course |
+None left: every planned point is in place. Later prompts add a row above when they touch existing code.
