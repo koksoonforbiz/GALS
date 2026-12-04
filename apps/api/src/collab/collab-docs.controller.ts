@@ -54,12 +54,15 @@ export class CollabDocsController {
   @Post('groups/:groupId/submissions')
   @Roles('student')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
-  submit(
+  async submit(
     @Request() req: Req,
     @Param('groupId', new ParseUUIDPipe()) groupId: string,
     @Body(new ZodValidationPipe(Submit)) dto: z.infer<typeof Submit>,
   ) {
-    return this.submissions.submit(groupId, req.user, dto);
+    const out = await this.submissions.submit(groupId, req.user, dto);
+    // A submission can open peer ratings (Prompt 10): teammates' reminders update live.
+    await this.realtime.publish(groupId, { type: 'probes:update', id: dto.milestoneId });
+    return out;
   }
 
   @Get('groups/:groupId/submissions')

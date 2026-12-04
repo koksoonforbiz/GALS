@@ -621,7 +621,12 @@ function DocEditorLive({
         {'.collab-authorship .collab-ai-text{border-bottom:1px dashed #7c3aed;background:rgba(124,58,237,.06)}' +
           '.collab-paste-chip{display:flex;gap:8px;margin:-6px 0 10px;font-size:11px;color:#6b7280;user-select:none}' +
           '.collab-paste-chip a{color:#4b5563;text-decoration:underline}' +
-          '.collab-paste-chip button{color:#2563eb}'}
+          '.collab-paste-chip button{color:#2563eb}' +
+          // Teammates' carets: a thin line with a small name tag above it. Without
+          // these rules the tag is a block element: a full-width bar that pushes
+          // the text down and moves lines while people click.
+          '.collaboration-carets__caret{border-left:1px solid;border-right:1px solid;margin-left:-1px;margin-right:-1px;pointer-events:none;position:relative;word-break:normal}' +
+          '.collaboration-carets__label{position:absolute;top:-1.35em;left:-1px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:normal;padding:1px 4px;white-space:nowrap;user-select:none;pointer-events:none}'}
       </style>
       {hint && (
         <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800">
