@@ -26,10 +26,12 @@ for (const [dist, before] of Object.entries(baseline.entries)) {
   }
   const size = statSync(join(web, dist, 'assets', m[1])).size;
   const growth = size - before;
-  const ok = growth <= baseline.limitBytes;
+  // Per-entry limits (bundle-baseline.json `limits`, each with a recorded decision).
+  const limit = baseline.limits?.[dist] ?? baseline.limitBytes;
+  const ok = growth <= limit;
   const collab = readdirSync(join(web, dist, 'assets')).filter((f) => /^Collab/.test(f));
   console.log(
-    `${ok ? 'OK  ' : 'FAIL'} ${dist}: entry ${m[1]} ${size} bytes (${growth >= 0 ? '+' : ''}${growth} vs ${before}, limit +${baseline.limitBytes})` +
+    `${ok ? 'OK  ' : 'FAIL'} ${dist}: entry ${m[1]} ${size} bytes (${growth >= 0 ? '+' : ''}${growth} vs ${before}, limit +${limit})` +
       (collab.length ? `; lazy collab chunks: ${collab.join(', ')}` : ''),
   );
   if (!ok) failed = true;

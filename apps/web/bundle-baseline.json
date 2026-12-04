@@ -6,5 +6,11 @@
   "entries": {
     "dist-student": 2856325,
     "dist-admin": 3996148
+  },
+  "limits": {
+    "dist-admin": 30720
+  },
+  "limitNotes": {
+    "dist-admin": "Raised from 5120 to 30720 on 2026-12-04 by PI decision (keep tables in the collab document editor). The staff entry already holds prosemirror-tables (pulled in by the rich-text editor bubble menu, tree-shaken); the table extension in the lazy collab chunk uses more of that module, so about 22 KB of it now stays in the staff entry. Student entry limit unchanged (5120)."
   }
 }
