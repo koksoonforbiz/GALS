@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-167 platform actions (159 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+171 platform actions (163 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -366,7 +366,11 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VERSION_VIEWED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VIEWPORT` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `authorsInView`: object | `projectId`: string, `ownCharsInView`: number, `othersCharsInView`: number, `blocksInView`: number, `windowMs`: number |
+| `COLLAB_GROUP_GOAL_SET` | ACT | client | instant |  | `groupId`: string | `projectId`: string, `goalLength`: number, `msShown`: number |
+| `COLLAB_MEETING_LOG_ANSWERED` | ACT | client | instant |  | `groupId`: string, `met`: boolean | `projectId`: string, `how`: string, `minutes`: number, `hasDecided`: boolean, `withDetails`: boolean |
 | `COLLAB_PASTE_WITH_SOURCE` | ACT | client | instant |  | `pasteId`: string, `method`: string, `confidence`: number, `length`: number | `documentId`: string, `domain`: string, `groupId`: string, `projectId`: string |
+| `COLLAB_PEER_RATING_SUBMITTED` | ACT | client | instant |  | `groupId`: string, `milestoneId`: string, `rateeCount`: number | `projectId`: string, `withComments`: number |
+| `COLLAB_REFLECTION_SUBMITTED` | ACT | client | instant |  | `groupId`: string, `milestoneId`: string | `projectId`: string, `wentWellLength`: number, `changeLength`: number |
 | `COLLAB_RESOURCE_DOWNLOADED` | ACT | client | instant |  | `resourceId`: string, `kind`: string | `groupId`: string, `projectId`: string, `mime`: string |
 | `COLLAB_RESOURCE_OPENED` | ACT | client | instant |  | `resourceId`: string, `kind`: string | `groupId`: string, `projectId`: string, `mime`: string |
 | `COLLAB_SOURCE_ADDED` | ACT | client | instant |  | `sourceId`: string, `kind`: string, `via`: string | `domain`: string, `pasteId`: string, `groupId`: string, `projectId`: string |

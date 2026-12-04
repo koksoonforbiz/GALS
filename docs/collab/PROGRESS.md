@@ -332,3 +332,46 @@
   - Verified:
     - `collab-workspace` e2e: the tabs stay visible while a dataset is open; Back and a document tab both return to the document; a document created by one member appears in a teammate's tabs within 10 s without a reload, and the refresh button keeps it.
     - `collab-ai` e2e passes with the new Back button. API collab suites 12/72 pass. apps/collab tests 11 pass. Bundle entries unchanged (student +2,697, staff +4,208).
+- **2026-12-04, Prompt 10 (group pop-ups, meeting log and peer ratings).**
+  - What changed:
+    - Student workspace (lazy collab chunk, `GroupPrompts.tsx`):
+      - A bar under the workspace header shows this week's group goal to every member ("set by ..."), or "not set yet" with a "Set it" link.
+      - Weekly group goal pop-up: "What does your group want to get done this week?" The first member to open the workspace in a week (Monday 00:00 Singapore time) is asked. The question is held for that member for 30 minutes, so teammates are not asked at the same time. The answer reaches the others straight away (`probes:update` on the realtime room).
+      - Meeting log pop-up: "Has your group talked outside GALS since your last visit?" Yes or No, once per session, and only for members who visited the group in an earlier session. After Yes, optional details: how (in person, video call, messaging app, other), roughly how long, and what was decided. One tap is enough.
+      - Milestone reflection pop-up right after a submission: "What went well in your group?" and "What would you change?" (individual, at least one answer).
+      - Peer ratings: a reminder button in the bar for each milestone that is open (the group submitted for it, or it is past due) and not yet rated. It opens a dialog where the student rates every member, themselves included, on contribution to the work, quality of ideas, communication and reliability (1 to 5), with an optional comment. Never blocking; the reminder stays until done.
+      - Pop-ups float at the bottom centre, one at a time (goal first, then the meeting log; a reflection waits for a free slot), and each can be closed.
+    - The individual progress check in the workspace is the existing learner prompt (same switch and limits). It now belongs to the collab course, because `currentCourseId` also reads `/student/collab/<course>/...` (integration point I14). The emotion survey and the other timed pop-ups already run in the workspace through `Layout`.
+    - Staff: "Self-reports" next to each group in "Groups at a glance" (lazy staff chunk, `GroupSelfReports.tsx`): weekly goals, meeting logs, reflections and the peer ratings table with comments.
+    - Course switches (existing collab flags): `collab_group_probes` (weekly goal and reflection), `collab_meeting_log`, `collab_peer_rating`. Off hides the pop-up and its reminder, and the write routes answer 404.
+  - Capture: `AFFORDANCE_SHOWN` and `AFFORDANCE_DISMISSED` as for the learner prompts (affordance `collab_group_goal`, `collab_meeting_log`, `collab_milestone_reflection`, `collab_peer_rating`, with `groupId`), plus `COLLAB_GROUP_GOAL_SET`, `COLLAB_MEETING_LOG_ANSWERED`, `COLLAB_PEER_RATING_SUBMITTED` and `COLLAB_REFLECTION_SUBMITTED`. Events carry lengths and counts only; the goal, answers, scores and comments are only in the collab tables. The catalogue now has 30 `COLLAB_` actions.
+  - New tables and migrations: `20261204120000_collab_group_probes` adds the four enum values and `collab_probe_response`, `collab_meeting_log` and `collab_peer_rating` (foreign keys to `collab_group` and `collab_milestone` only; check constraints on kinds, meeting fields and scores 1 to 5).
+  - New routes: six PUBLIC student routes (`/api/collab/groups/:groupId/prompts`, `goal/ask`, `goal`, `meeting-log`, `reflection`, `peer-ratings`) and one PRIVATE staff route (`/api/collab/admin/groups/:groupId/self-reports`); see `docs/two-door/api-classification.md`. apps/collab relays `probes:update`.
+  - Verified:
+    - API: full suite 113 suites, 1,020 passed. New `collab-probes.integration.spec.ts` (6):
+      - weekly goal: only the first member is asked; the teammate is not; staff and outsiders cannot set it; everyone sees it; with the switch off nothing is asked or shown;
+      - the week starts on Monday 00:00 Singapore time;
+      - meeting log: not on a first visit; asked in a later session; one tap is enough; details update the same row; switch off;
+      - reflection: refused before a submission, a second answer replaces the first;
+      - peer ratings: open after a submission or the due date, not before; every member including the rater exactly once; scores 1 to 5; outsiders refused; students never see scores or comments (their state has none and the staff route is refused); staff see everything; switch off;
+      - every route is 404 while `COLLAB_ENABLED` is off.
+    - Web unit tests: `e2e/collab-prompts.unit.spec.ts` (3) for I14: lesson and course URLs read as before; workspace and course-home URLs give the collab course.
+    - Browser: new `e2e/collab-prompts.e2e.spec.ts`: it creates its own project in the demo course and archives it at the end. It checks that:
+      - the first member is asked for the goal, the teammate is not and sees the goal arrive live;
+      - peer ratings for a past-due milestone need every score, and the reminder then goes away while the teammate's stays;
+      - the reflection follows a submission, and the submission opens peer ratings for that milestone;
+      - the shown and answered events reach the activity log without scores or comments;
+      - the teacher sees the goal, the reflection and both ratings under Self-reports.
+    - The other collab specs close the group pop-ups when they appear (a Playwright locator handler). Each run on its own with pauses: `collab-workspace`, `collab-chat`, `collab-ai`, `collab-paste`, `collab-editor`, `collab-sensing` (2) and `collab-isolation` pass.
+    - Fix found by the tests: the document list now also reloads on the first realtime connect. A document created while a teammate's live channel was still connecting was otherwise shown only at the next 30 s check (`collab-workspace` failed once on this).
+    - Bundle check: student entry +2,724 bytes, staff entry +4,239 (the course id pattern; limit +5,120). Two-door checks pass. apps/collab tests 11 pass.
+  - How to test by hand:
+    1. Open a group workspace as a student: you are asked for the week's goal if nobody in the group has been asked in the last 30 minutes. Set it and open the same workspace as a teammate: the goal is in the bar.
+    2. Close the browser, wait for a new session (or sign out and in), open the workspace again: the meeting question appears.
+    3. Submit a document for a milestone: the reflection follows, and "Rate your group for ..." appears in the bar.
+    4. As staff, open the course's "Collaborative project" tab and click "Self-reports" for the group.
+    5. Turn a switch off under the course switches: its pop-up and reminder disappear.
+  - Open questions:
+    - Peer ratings open when the group submits for a milestone or when it is past due. Milestones without a due date open only with a submission. Confirm that this matches the study plan.
+    - The weekly goal can be set again by anyone through "Set it" only while no goal exists; a group that wants to change its goal mid-week cannot yet. Add an "Edit" if the study wants it.
+    - The meeting question needs an earlier session in the group, so a student's first visit is never asked.

@@ -11,6 +11,7 @@ import ChatPanel from './ChatPanel';
 import AiPanel, { AiStaffView } from './AiPanel';
 import CommentsPanel from './CommentsPanel';
 import SourcesPanel, { AddSourceDialog } from './SourcesPanel';
+import GroupPrompts from './GroupPrompts';
 import type { PastePayload } from './DocEditor';
 import type { PasteChipData } from './editorExtensions';
 import { useRealtimeEvent } from './realtime';
@@ -133,6 +134,7 @@ export default function CollabWorkspace({
   const [opened, setOpened] = useState<Array<{ id: string; title: string }>>([]);
   const [pastes, setPastes] = useState<PasteChipData[]>([]);
   const [addSourceFor, setAddSourceFor] = useState<string | null>(null);
+  const [reflectFor, setReflectFor] = useState<{ milestoneId: string; title: string } | null>(null);
   const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
   const loaded = !!ws;
 
@@ -182,7 +184,9 @@ export default function CollabWorkspace({
   };
   useRealtimeEvent(rt.socket, 'documents:update', () => void refreshDocs());
   useEffect(() => {
-    if (!loaded || rt.epoch < 2) return; // first connect: the initial load already has the list
+    // Every connect, the first included: a document created while the live
+    // channel was still connecting would otherwise wait for the 30 s check.
+    if (!loaded || rt.epoch < 1) return;
     void refreshDocs();
   }, [rt.epoch]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -377,6 +381,8 @@ export default function CollabWorkspace({
     setSubmitFor(null);
     setSubmitDoc('');
     setNotice('Submitted. Everyone in your group can see it below the milestone.');
+    const m = ws?.project.milestones.find((x) => x.id === milestoneId);
+    setReflectFor({ milestoneId, title: m?.title ?? 'this milestone' });
     await load();
   };
 
@@ -428,6 +434,18 @@ export default function CollabWorkspace({
           </span>
         )}
       </div>
+
+      <GroupPrompts
+        groupId={groupId}
+        courseId={courseId}
+        projectId={ws.project.id}
+        sessionId={sessionId}
+        staffView={staffView}
+        track={track}
+        rt={rt}
+        reflectFor={reflectFor}
+        onReflectHandled={() => setReflectFor(null)}
+      />
 
       <div className="flex min-h-0 flex-1">
         {/* Left panel */}

@@ -987,6 +987,20 @@ Added in Prompt 9 (2026-12-04): two routes on `CollabController` (`collab/collab
 | GET    | `/api/collab/courses/:courseId/capture`    | student, teacher, admin | JwtAuthGuard, RolesGuard, CollabAccessGuard | **PUBLIC** | Workspace capture settings: `webcamKbps` (null = 800) and `snapshotMode` ('default' or 'lean').   |
 | POST   | `/api/collab/groups/:groupId/session-link` | student                 | JwtAuthGuard, RolesGuard                    | **PUBLIC** | Joins the caller's own session to the group (`collab_session_link`), members only; 30 per minute. |
 
+Added in Prompt 10 (2026-12-04): six student routes on `CollabProbesController` (`collab/collab-probes.controller.ts`, class guards `CollabEnabledGuard`, `JwtAuthGuard`, `RolesGuard`; membership checked in `CollabProbesService` through `groupAccess`) and one staff route on `CollabAdminController`.
+
+| Method | Path                                             | Roles                   | Door        | Notes                                                                                                         |
+| ------ | ------------------------------------------------ | ----------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/collab/groups/:groupId/prompts`            | student, teacher, admin | **PUBLIC**  | This week's group goal; for students which pop-ups are due (meeting log, pending peer ratings). Never scores. |
+| POST   | `/api/collab/groups/:groupId/goal/ask`           | student                 | **PUBLIC**  | Claims the weekly goal question (one member at a time, held 30 min); 20 per minute.                           |
+| POST   | `/api/collab/groups/:groupId/goal`               | student                 | **PUBLIC**  | Sets the weekly goal; pushed to the group as `probes:update`; 10 per minute.                                  |
+| POST   | `/api/collab/groups/:groupId/meeting-log`        | student                 | **PUBLIC**  | Meeting outside GALS, one row per member and session (details update it); 20 per minute.                      |
+| POST   | `/api/collab/groups/:groupId/reflection`         | student                 | **PUBLIC**  | Milestone reflection after a submission; 10 per minute.                                                       |
+| POST   | `/api/collab/groups/:groupId/peer-ratings`       | student                 | **PUBLIC**  | Peer and self ratings for an open milestone, every current member once; 10 per minute.                        |
+| GET    | `/api/collab/admin/groups/:groupId/self-reports` | teacher, admin          | **PRIVATE** | Goals, meeting logs, reflections and peer ratings with names (`CollabStaffGuard`).                            |
+
+The realtime room also carries `documents:update` (a teammate created a document) and `probes:update` (the weekly goal changed) since 2026-12-04.
+
 **WebSocket paths (apps/collab, port 4100).** Not on the API's `/socket.io`: nginx `snippets/collab.conf` proxies `location ^~ /collab/` on both doors, with upgrade headers, 3600 s timeouts and `X-GALS-Door`; it answers 404 when the collab container is absent.
 
 | Path                              | Service               | Purpose                                           | Door                                                    | Auth                                       |

@@ -1545,6 +1545,48 @@ export const ACTION_CATALOGUE = {
       windowMs: 'number',
     },
   },
+  /** A member set the group's goal for the week (pop-up, Prompt 10). Goal text is in collab_probe_response. */
+  COLLAB_GROUP_GOAL_SET: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { groupId: 'string' },
+    optional: { projectId: 'string', goalLength: 'number', msShown: 'number' },
+  },
+  /** "Has your group talked outside GALS since your last visit?" answered; details in collab_meeting_log. */
+  COLLAB_MEETING_LOG_ANSWERED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { groupId: 'string', met: 'boolean' },
+    optional: {
+      projectId: 'string',
+      how: 'string',
+      minutes: 'number',
+      hasDecided: 'boolean',
+      withDetails: 'boolean',
+    },
+  },
+  /** Peer and self ratings submitted for a milestone; the scores are only in collab_peer_rating (staff only). */
+  COLLAB_PEER_RATING_SUBMITTED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { groupId: 'string', milestoneId: 'string', rateeCount: 'number' },
+    optional: { projectId: 'string', withComments: 'number' },
+  },
+  /** Individual milestone reflection after a submission; answers in collab_probe_response. */
+  COLLAB_REFLECTION_SUBMITTED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { groupId: 'string', milestoneId: 'string' },
+    optional: { projectId: 'string', wentWellLength: 'number', changeLength: 'number' },
+  },
   /** An earlier version of a shared document was opened (read-only). */
   COLLAB_DOC_VERSION_VIEWED: {
     level: 'ACT',

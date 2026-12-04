@@ -25,6 +25,7 @@ import { CollabChatService } from './collab-chat.service';
 import { CollabAttachmentsService } from './collab-attachments.service';
 import { CollabAiService } from './collab-ai.service';
 import { CollabSensingService } from './collab-sensing.service';
+import { CollabProbesService } from './collab-probes.service';
 
 interface StaffReq {
   user: { id: string; role: string };
@@ -95,6 +96,7 @@ export class CollabAdminController {
     private readonly attachments: CollabAttachmentsService,
     private readonly ai: CollabAiService,
     private readonly sensing: CollabSensingService,
+    private readonly probes: CollabProbesService,
   ) {}
 
   @Post('courses')
@@ -267,6 +269,13 @@ export class CollabAdminController {
   @UseGuards(CollabStaffGuard)
   async aiConversations(@Param('groupId', new ParseUUIDPipe()) groupId: string) {
     return { conversations: await this.ai.staffConversations(groupId) };
+  }
+
+  /** Group goals, meeting logs, reflections and peer ratings of the group (Prompt 10; staff door only). */
+  @Get('groups/:groupId/self-reports')
+  @UseGuards(CollabStaffGuard)
+  selfReports(@Param('groupId', new ParseUUIDPipe()) groupId: string) {
+    return this.probes.staffSelfReports(groupId);
   }
 
   /**

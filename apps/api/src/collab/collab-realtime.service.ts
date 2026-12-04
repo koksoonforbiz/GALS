@@ -11,7 +11,8 @@ export type RealtimeEvent =
   | { type: 'attachments:update'; data?: unknown; id?: string }
   | { type: 'comments:update'; data: { documentId: string }; id?: string }
   | { type: 'pastes:update'; data: { documentId?: string }; id?: string }
-  | { type: 'documents:update'; data?: unknown; id?: string };
+  | { type: 'documents:update'; data?: unknown; id?: string }
+  | { type: 'probes:update'; data?: unknown; id?: string };
 
 /**
  * Tells apps/collab that something changed in a group (DESIGN.md D13). The

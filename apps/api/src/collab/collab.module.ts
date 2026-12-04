@@ -21,6 +21,8 @@ import { CollabStaffGuard } from './collab-staff.guard';
 import { CollabConfigService } from './collab-config.service';
 import { CollabController } from './collab.controller';
 import { CollabSensingService } from './collab-sensing.service';
+import { CollabProbesController } from './collab-probes.controller';
+import { CollabProbesService } from './collab-probes.service';
 import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
 
 /**
@@ -38,6 +40,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabChatController,
     CollabAiController,
     CollabPasteController,
+    CollabProbesController,
   ],
   providers: [
     CollabConfigService,
@@ -48,6 +51,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabSubmissionsService,
     CollabPreviewService,
     CollabRealtimeService,
+    CollabProbesService,
     CollabChatService,
     CollabAttachmentsService,
     CollabCommentsService,

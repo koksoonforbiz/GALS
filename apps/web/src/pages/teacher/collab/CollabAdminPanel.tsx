@@ -4,6 +4,7 @@ import { useToast } from '../../../components/Toast';
 import { Link } from 'react-router-dom';
 import RichTextEditor from '../../../components/editor/RichTextEditor';
 import { downloadSubmission } from '../../../features/collab/workspace/submissionDownload';
+import GroupSelfReports from './GroupSelfReports';
 
 /**
  * "Collaborative project" tab of the course builder (staff door, Prompt 3).
@@ -540,6 +541,7 @@ interface GroupOverview {
 /** Teacher view of every group: members, documents, last activity, submissions; open read only. */
 function GroupsOverview({ courseId }: { courseId: string }) {
   const [groups, setGroups] = useState<GroupOverview[] | null>(null);
+  const [reports, setReports] = useState<{ id: string; name: string } | null>(null);
   useEffect(() => {
     api
       .get<GroupOverview[]>(`/collab/admin/courses/${courseId}/groups-overview`)
@@ -603,11 +605,27 @@ function GroupsOverview({ courseId }: { courseId: string }) {
                   >
                     Open (read only)
                   </Link>
+                  <button
+                    type="button"
+                    onClick={() => setReports({ id: g.id, name: g.name })}
+                    className="mt-1 block whitespace-nowrap text-blue-600 hover:underline"
+                    data-testid="collab-open-self-reports"
+                  >
+                    Self-reports
+                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+      {reports && (
+        <GroupSelfReports
+          key={reports.id}
+          groupId={reports.id}
+          groupName={reports.name}
+          onClose={() => setReports(null)}
+        />
       )}
     </section>
   );

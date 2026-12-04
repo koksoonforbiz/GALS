@@ -391,6 +391,10 @@ enum ActivityAction {
   COLLAB_SOURCE_ADDED
   COLLAB_WORKSPACE_OPENED
   COLLAB_DOC_VIEWPORT
+  COLLAB_GROUP_GOAL_SET
+  COLLAB_MEETING_LOG_ANSWERED
+  COLLAB_PEER_RATING_SUBMITTED
+  COLLAB_REFLECTION_SUBMITTED
 }
 
 // ─── Models ──────────────────────────────────────────────
@@ -4307,6 +4311,9 @@ model CollabGroup {
   chatReads             CollabChatRead[]
   attachments           CollabAttachment[]
   collabAiConversations CollabAiConversation[]
+  probeResponses        CollabProbeResponse[]
+  meetingLogs           CollabMeetingLog[]
+  peerRatings           CollabPeerRating[]
   sources               CollabSource[]
 
   @@index([projectId])
@@ -4346,6 +4353,7 @@ model CollabMilestone {
   archivedAt  DateTime?     @map("archived_at") @db.Timestamptz
 
   submissions CollabSubmission[]
+  peerRatings CollabPeerRating[]
 
   @@index([projectId])
   @@map("collab_milestone")
@@ -4750,4 +4758,69 @@ model CollabSessionLink {
   @@index([groupId, firstSeenAt])
   @@index([userId, firstSeenAt])
   @@map("collab_session_link")
+}
+
+/// Group goal (with who was asked) and milestone reflections (collab Prompt 10).
+model CollabProbeResponse {
+  id           String      @id @default(uuid()) @db.Uuid
+  groupId      String      @map("group_id") @db.Uuid
+  group        CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId       String      @map("user_id") @db.Uuid
+  courseId     String      @map("course_id") @db.Uuid
+  /// group_goal_ask | group_goal | milestone_reflection
+  kind         String
+  milestoneId  String?     @map("milestone_id") @db.Uuid
+  sessionId    String?     @map("session_id") @db.Uuid
+  weekStart    DateTime?   @map("week_start") @db.Date
+  answers      Json
+  affordanceId String?     @map("affordance_id")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([groupId, kind, createdAt])
+  @@index([userId, kind])
+  @@map("collab_probe_response")
+}
+
+/// "Has your group talked outside GALS since your last visit?" (collab Prompt 10).
+model CollabMeetingLog {
+  id        String      @id @default(uuid()) @db.Uuid
+  groupId   String      @map("group_id") @db.Uuid
+  group     CollabGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  userId    String      @map("user_id") @db.Uuid
+  courseId  String      @map("course_id") @db.Uuid
+  sessionId String?     @map("session_id") @db.Uuid
+  met       Boolean
+  /// in_person | video_call | messaging | other
+  how       String?
+  minutes   Int?
+  decided   String?
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([userId, sessionId, groupId])
+  @@index([groupId, createdAt])
+  @@map("collab_meeting_log")
+}
+
+/// Peer and self ratings at milestones, readable by staff only (collab Prompt 10).
+model CollabPeerRating {
+  id            String          @id @default(uuid()) @db.Uuid
+  milestoneId   String          @map("milestone_id") @db.Uuid
+  milestone     CollabMilestone @relation(fields: [milestoneId], references: [id], onDelete: Restrict)
+  groupId       String          @map("group_id") @db.Uuid
+  group         CollabGroup     @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  courseId      String          @map("course_id") @db.Uuid
+  raterId       String          @map("rater_id") @db.Uuid
+  rateeId       String          @map("ratee_id") @db.Uuid
+  contribution  Int             @db.SmallInt
+  quality       Int             @db.SmallInt
+  communication Int             @db.SmallInt
+  reliability   Int             @db.SmallInt
+  comment       String?
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([milestoneId, raterId, rateeId])
+  @@index([groupId, milestoneId])
+  @@map("collab_peer_rating")
 }

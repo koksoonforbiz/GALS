@@ -37,6 +37,11 @@ async function member(browser: Browser, login: string): Promise<Page> {
     };
   });
   const page = await ctx.newPage();
+  // Group pop-ups (Prompt 10: weekly goal, meeting log) are not what this test
+  // is about: close them whenever they appear (collab-prompts covers them).
+  await page.addLocatorHandler(page.locator('[data-testid^="collab-popup-"]'), async (popup) => {
+    await popup.getByRole('button', { name: 'Close the question' }).click();
+  });
   await page.goto('/student.html');
   await page.getByPlaceholder('you@example.com or your login ID').fill(login);
   await page.getByLabel('Password').fill(PASSWORD!);

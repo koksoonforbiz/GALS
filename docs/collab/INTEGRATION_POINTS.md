@@ -2,7 +2,7 @@
 
 Every place where collab work touches existing code, with the test that proves it changes nothing for courses that are not collab (docs/collab/CONTEXT.md, isolation contract 4). Planned points from DESIGN.md section 2 are listed with the prompt that will add them; update this file in that prompt.
 
-Status as of Prompt 9 (2026-12-04).
+Status as of Prompt 10 (2026-12-04).
 
 ## In place
 
@@ -45,6 +45,7 @@ Status as of Prompt 9 (2026-12-04).
 | I4b | `apps/web/src/routes/studentRoutes.tsx` | the workspace route now loads the lazy `StudentWorkspaceRoute` (course capture settings, then `BiometricsWrapper` around the workspace, as on lesson pages) | Collab path only; `BiometricsWrapper` itself is unchanged | `e2e/collab-sensing.e2e.spec.ts`; bundle-size check |
 | I3f | Same action enums and catalogue as I3 | two new actions `COLLAB_WORKSPACE_OPENED`, `COLLAB_DOC_VIEWPORT` (migration `20261204100000_collab_sensing`, plus `collab_session_link`) | Additive enum values; emitted only from the collab workspace | `catalogue.spec.ts`; `collab-sensing.integration.spec.ts` |
 | I13 | `student_sessions` (existing table, read only) | `POST /api/collab/groups/:groupId/session-link` reads a session's owner before writing `collab_session_link` | Read only; no column or row of the session table changes | `collab-sensing.integration.spec.ts` |
+| I14 | `apps/web/src/lib/capture/learnerPrompts.ts` (`currentCourseId`) | the course id is also read from `/student/collab/<course>/...`, so the individual progress check in the workspace (existing `LearnerPrompts`, same switch and limits) belongs to the collab course | Only URLs containing `/collab/<uuid>` read differently; lesson and course URLs give the same id as before | `e2e/collab-prompts.unit.spec.ts`; `e2e/collab-isolation.e2e.spec.ts` |
 
 ## Planned (from DESIGN.md section 2)
 

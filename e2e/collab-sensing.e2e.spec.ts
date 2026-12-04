@@ -88,6 +88,11 @@ async function signIn(
       };
     });
   const page = await ctx.newPage();
+  // Group pop-ups (Prompt 10: weekly goal, meeting log) are not what this test
+  // is about: close them whenever they appear (collab-prompts covers them).
+  await page.addLocatorHandler(page.locator('[data-testid^="collab-popup-"]'), async (popup) => {
+    await popup.getByRole('button', { name: 'Close the question' }).click();
+  });
   // Lesson sensing in the workspace (Prompt 9) includes the eye-tracking
   // calibration screen when the course has eye tracking on: skip it.
   await page.addLocatorHandler(

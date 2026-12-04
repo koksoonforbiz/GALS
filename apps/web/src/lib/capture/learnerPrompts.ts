@@ -29,9 +29,13 @@ const ALL_ON: PromptFlags = {
 const cache = new Map<string, PromptFlags>();
 const LAST_COURSE_KEY = 'gals.prompts.lastCourse';
 
-/** The course id in the current URL, or the last course the learner was in. */
+/**
+ * The course id in the current URL, or the last course the learner was in.
+ * Also reads the collab workspace URL (/student/collab/<course>/...), so the
+ * progress check there belongs to the collab course (collab I14).
+ */
 export function currentCourseId(pathname = window.location.pathname): string | null {
-  const m = /\/courses\/([0-9a-f-]{36})/i.exec(pathname);
+  const m = /\/(?:courses|collab)\/([0-9a-f-]{36})/i.exec(pathname);
   if (m) {
     try {
       sessionStorage.setItem(LAST_COURSE_KEY, m[1]!);
