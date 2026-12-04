@@ -20,6 +20,7 @@ import { CollabEnabledGuard } from './collab.guards';
 import { CollabDocsService } from './collab-docs.service';
 import { CollabSubmissionsService } from './collab-submissions.service';
 import { CollabPreviewService } from './collab-preview.service';
+import { CollabRealtimeService } from './collab-realtime.service';
 
 interface Req {
   user: { id: string; role: string };
@@ -47,6 +48,7 @@ export class CollabDocsController {
     private readonly docs: CollabDocsService,
     private readonly submissions: CollabSubmissionsService,
     private readonly previews: CollabPreviewService,
+    private readonly realtime: CollabRealtimeService,
   ) {}
 
   @Post('groups/:groupId/submissions')
@@ -108,7 +110,10 @@ export class CollabDocsController {
     @Body(new ZodValidationPipe(CreateDocument)) dto: z.infer<typeof CreateDocument>,
   ) {
     await this.docs.groupAccess(groupId, req.user);
-    return this.docs.createDocument(groupId, req.user, dto);
+    const doc = await this.docs.createDocument(groupId, req.user, dto);
+    // Teammates' document tabs update without a page reload (best effort).
+    await this.realtime.publish(groupId, { type: 'documents:update', id: doc.id });
+    return doc;
   }
 
   @Post('documents/:documentId/ticket')

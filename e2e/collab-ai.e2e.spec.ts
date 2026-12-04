@@ -88,7 +88,7 @@ test('private assistant: grounded reply, insert, share, paste match, privacy and
   await a.keyboard.type(`Intro ${stamp}.`, { delay: 10 });
   await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
   await expect(a.getByTestId('collab-dataset-preview')).toBeVisible({ timeout: 15_000 });
-  await a.getByRole('button', { name: 'Close', exact: true }).click();
+  await a.getByTestId('collab-viewer-back').click();
 
   // Ask.
   await a.getByRole('tab', { name: 'My AI assistant' }).click();

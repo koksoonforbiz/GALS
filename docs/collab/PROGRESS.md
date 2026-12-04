@@ -322,3 +322,13 @@
     - Eye tracking and pupil size are on for the demo course (its course settings, switched on 3 Dec). The workspace now shows the calibration screen at the first visit of a session. Decide per study course whether eye tracking is wanted in the workspace.
     - Typing at exactly the same spot: when several members type at the same moment at the end of the same paragraph, a caret can jump past a teammate's new text (the editor binding remaps the caret on remote changes). Nothing is lost, but words can interleave. Seen when sensing slowed typing in three browsers at once. Worth a look before a real study.
     - The demo group has many test documents and pinned files from test runs. Clear them before a demo (Prompt 11 runbook).
+- **2026-12-04, workspace fixes from the first live trial (after the b8abeeb deploy).**
+  - What changed:
+    - Resources and pinned files now open below the document tabs, not over them. The viewer has a "Back to document" button (Escape also works), and clicking a document tab closes the viewer. Before, the viewer covered the whole centre panel, including the tabs, and the only way back was a small "Close" button.
+    - New documents appear for teammates without a page reload:
+      - the API publishes `documents:update` on `collab_rt` after a document is created, and apps/collab passes it to the group's room (added to `RT_EVENTS`);
+      - the workspace also reloads the list after every realtime reconnect, every 30 s while the tab is visible, on window focus, and with a new refresh button next to the tabs.
+  - New tables, migrations, routes, flags: none. The new realtime event type is classified with the others (public door, group room only).
+  - Verified:
+    - `collab-workspace` e2e: the tabs stay visible while a dataset is open; Back and a document tab both return to the document; a document created by one member appears in a teammate's tabs within 10 s without a reload, and the refresh button keeps it.
+    - `collab-ai` e2e passes with the new Back button. API collab suites 12/72 pass. apps/collab tests 11 pass. Bundle entries unchanged (student +2,697, staff +4,208).

@@ -60,6 +60,14 @@ export default function ResourceViewer({
     };
   }, [resource.id, resource.kind, downloadPath]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const download = () => {
     if (!url) return;
     onDownload();
@@ -78,6 +86,14 @@ export default function ResourceViewer({
       data-testid="collab-resource-viewer"
     >
       <div className="flex items-center gap-2 border-b border-gray-200 px-3 py-2">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
+          data-testid="collab-viewer-back"
+        >
+          &larr; Back to document
+        </button>
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">
           {resource.title}
         </span>
@@ -88,13 +104,6 @@ export default function ResourceViewer({
           className="rounded border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-50 disabled:opacity-40"
         >
           Download
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded border border-gray-300 px-2 py-0.5 text-xs hover:bg-gray-50"
-        >
-          Close
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-3">

@@ -18,6 +18,9 @@ import { useGroupRealtime } from './realtime';
 import type { Attachment, StaffCollabActions } from './chatModel';
 import { requestReplaySnapshot } from '../../../lib/recording/captureOverrides';
 
+/** How often the document tabs are checked for teammates' new documents (fallback for the live channel). */
+const DOC_LIST_REFRESH_MS = 30_000;
+
 /** Course capture settings (Prompt 9); null when they could not be loaded (today's defaults). */
 export interface CaptureSettings {
   webcamKbps: number | null;
@@ -131,6 +134,7 @@ export default function CollabWorkspace({
   const [pastes, setPastes] = useState<PasteChipData[]>([]);
   const [addSourceFor, setAddSourceFor] = useState<string | null>(null);
   const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
+  const loaded = !!ws;
 
   const load = useCallback(async () => {
     try {
@@ -156,10 +160,47 @@ export default function CollabWorkspace({
     void load();
   }, [load]);
 
+  // Document list without a page reload: pushed when a teammate creates a
+  // document, after every realtime reconnect, every 30 s while the tab is
+  // visible (in case the live channel is down) and on the refresh button.
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshDocs = useCallback(async () => {
+    try {
+      const d = await api.get<{ documents: DocSummary[] }>(`/collab/groups/${groupId}/documents`);
+      setDocs(d.documents);
+      setActive((a) =>
+        a && d.documents.some((x) => x.id === a) ? a : (d.documents[0]?.id ?? null),
+      );
+    } catch {
+      // keep the current list; the next refresh tries again
+    }
+  }, [groupId]);
+  const refreshClick = async () => {
+    setRefreshing(true);
+    await Promise.all([refreshDocs(), new Promise((r) => window.setTimeout(r, 400))]);
+    setRefreshing(false);
+  };
+  useRealtimeEvent(rt.socket, 'documents:update', () => void refreshDocs());
+  useEffect(() => {
+    if (!loaded || rt.epoch < 2) return; // first connect: the initial load already has the list
+    void refreshDocs();
+  }, [rt.epoch]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!loaded) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') void refreshDocs();
+    };
+    const timer = window.setInterval(tick, DOC_LIST_REFRESH_MS);
+    window.addEventListener('focus', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+    };
+  }, [loaded, refreshDocs]);
+
   // Capture (Prompt 9): the workspace opened, with the collab context; the
   // session joined to the group (again whenever the session changes, for
   // example after 30 minutes idle), so exports can join sessions to groups.
-  const loaded = !!ws;
   const projectId = ws?.project.id;
   useEffect(() => {
     if (!loaded || staffView || !projectId) return;
@@ -595,13 +636,28 @@ export default function CollabWorkspace({
               <button
                 key={d.id}
                 type="button"
-                onClick={() => setActive(d.id)}
-                className={`rounded px-3 py-1 text-sm ${active === d.id ? 'bg-blue-600 text-white' : 'text-gray-700 hover:bg-gray-100'}`}
+                onClick={() => {
+                  setViewing(null);
+                  setViewingPinned(null);
+                  setActive(d.id);
+                }}
+                className={`rounded px-3 py-1 text-sm ${active === d.id && !viewing && !viewingPinned ? 'bg-blue-600 text-white' : active === d.id ? 'bg-blue-100 text-blue-800' : 'text-gray-700 hover:bg-gray-100'}`}
                 data-testid="collab-doc-tab"
               >
                 {d.title}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => void refreshClick()}
+              disabled={refreshing}
+              title="Refresh the document list"
+              aria-label="Refresh the document list"
+              className="rounded px-2 py-1 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+              data-testid="collab-doc-refresh"
+            >
+              <span className={`inline-block ${refreshing ? 'animate-spin' : ''}`}>&#x21bb;</span>
+            </button>
             {canWrite && (
               <div className="ml-auto flex items-center gap-1">
                 <input
@@ -634,7 +690,7 @@ export default function CollabWorkspace({
               </div>
             )}
           </div>
-          <div className="min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1">
             {active ? (
               <DocEditor
                 key={active}
@@ -656,51 +712,51 @@ export default function CollabWorkspace({
                   : 'This group has no documents yet.'}
               </p>
             )}
+            {viewingPinned && (
+              <ResourceViewer
+                resource={{
+                  id: viewingPinned.id,
+                  kind: 'file',
+                  title: viewingPinned.originalName,
+                  mime: viewingPinned.mime,
+                  sizeBytes: viewingPinned.sizeBytes,
+                  url: null,
+                }}
+                downloadPath={`/collab/attachments/${viewingPinned.id}/download`}
+                onClose={() => setViewingPinned(null)}
+                onDownload={() =>
+                  track('COLLAB_ATTACHMENT_DOWNLOADED', {
+                    courseId,
+                    metadata: {
+                      attachmentId: viewingPinned.id,
+                      mime: viewingPinned.mime,
+                      sizeBytes: viewingPinned.sizeBytes,
+                      groupId,
+                      projectId: ws.project.id,
+                    },
+                  })
+                }
+              />
+            )}
+            {viewing && (
+              <ResourceViewer
+                resource={viewing}
+                onClose={() => setViewing(null)}
+                onDownload={() =>
+                  track('COLLAB_RESOURCE_DOWNLOADED', {
+                    courseId,
+                    metadata: {
+                      resourceId: viewing.id,
+                      kind: viewing.kind,
+                      groupId,
+                      projectId: ws.project.id,
+                      mime: viewing.mime ?? undefined,
+                    },
+                  })
+                }
+              />
+            )}
           </div>
-          {viewingPinned && (
-            <ResourceViewer
-              resource={{
-                id: viewingPinned.id,
-                kind: 'file',
-                title: viewingPinned.originalName,
-                mime: viewingPinned.mime,
-                sizeBytes: viewingPinned.sizeBytes,
-                url: null,
-              }}
-              downloadPath={`/collab/attachments/${viewingPinned.id}/download`}
-              onClose={() => setViewingPinned(null)}
-              onDownload={() =>
-                track('COLLAB_ATTACHMENT_DOWNLOADED', {
-                  courseId,
-                  metadata: {
-                    attachmentId: viewingPinned.id,
-                    mime: viewingPinned.mime,
-                    sizeBytes: viewingPinned.sizeBytes,
-                    groupId,
-                    projectId: ws.project.id,
-                  },
-                })
-              }
-            />
-          )}
-          {viewing && (
-            <ResourceViewer
-              resource={viewing}
-              onClose={() => setViewing(null)}
-              onDownload={() =>
-                track('COLLAB_RESOURCE_DOWNLOADED', {
-                  courseId,
-                  metadata: {
-                    resourceId: viewing.id,
-                    kind: viewing.kind,
-                    groupId,
-                    projectId: ws.project.id,
-                    mime: viewing.mime ?? undefined,
-                  },
-                })
-              }
-            />
-          )}
         </main>
 
         {/* Right panel: kept mounted while hidden so the chat keeps its unread count. */}

@@ -100,7 +100,15 @@ test('submission, dataset viewer and the read-only teacher view', async ({ brows
   await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
   await expect(a.getByTestId('collab-dataset-preview')).toBeVisible({ timeout: 15_000 });
   await expect(a.getByTestId('collab-dataset-preview').locator('th').first()).toHaveText('quarter');
-  await a.getByRole('button', { name: 'Close', exact: true }).click();
+  // The document tabs stay visible while a resource is open; a tab goes back to the document.
+  await expect(a.getByTestId('collab-doc-tab').filter({ hasText: title })).toBeVisible();
+  await a.getByTestId('collab-viewer-back').click();
+  await expect(a.getByTestId('collab-resource-viewer')).toHaveCount(0);
+  await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
+  await expect(a.getByTestId('collab-resource-viewer')).toBeVisible();
+  await a.getByTestId('collab-doc-tab').filter({ hasText: title }).click();
+  await expect(a.getByTestId('collab-resource-viewer')).toHaveCount(0);
+  await expect(a.locator('.ProseMirror')).toContainText(marker);
 
   // A teammate sees the submission.
   const b = await signIn(browser, STUDENT_URL, '/student.html', 'demo.collab02');
@@ -108,6 +116,18 @@ test('submission, dataset viewer and the read-only teacher view', async ({ brows
   await expect(
     b.getByTestId('collab-milestones').getByTestId('collab-submission').filter({ hasText: title }),
   ).toBeVisible({ timeout: 15_000 });
+
+  // A document created by a teammate appears without reloading the page
+  // (pushed live; the refresh button and the 30 s check are the fallbacks).
+  await b.getByTestId('collab-doc-tab').first().waitFor();
+  const second = `Pushed doc ${Date.now()}`;
+  await a.getByLabel('New document title').fill(second);
+  await a.getByRole('button', { name: 'New document' }).click();
+  await expect(b.getByTestId('collab-doc-tab').filter({ hasText: second })).toBeVisible({
+    timeout: 10_000,
+  });
+  await b.getByTestId('collab-doc-refresh').click();
+  await expect(b.getByTestId('collab-doc-tab').filter({ hasText: second })).toBeVisible();
 
   // The teacher: submission in the overview, then the group's workspace read only.
   const t = await signIn(browser, STAFF_URL, '/login', 'demo.collab.teacher');

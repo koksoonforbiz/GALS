@@ -25,6 +25,7 @@ export const RT_EVENTS = [
   'attachments:update',
   'comments:update',
   'pastes:update',
+  'documents:update',
 ] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
