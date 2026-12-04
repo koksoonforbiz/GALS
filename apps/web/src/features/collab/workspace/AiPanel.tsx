@@ -3,6 +3,7 @@ import { api, ApiError } from '../../../lib/api';
 import { useActivityLog } from '../../../lib/activity-log';
 import { renderChatText, type StaffCollabActions } from './chatModel';
 import type { DocEditorApi } from './DocEditor';
+import { copyText } from '../../../lib/interaction-log/copyText';
 
 export interface AiMessage {
   id: string;
@@ -152,7 +153,11 @@ export default function AiPanel({
 
   const copy = async (m: AiMessage) => {
     try {
-      await navigator.clipboard.writeText(m.content);
+      await copyText(m.content, {
+        source: 'collab-ai-reply',
+        matchedTurnId: m.llmTurnId ?? undefined,
+        sourceChannel: 'collab_assistant',
+      });
       flash('Copied.');
     } catch {
       flash('Could not copy. Select the text and copy it instead.');

@@ -491,4 +491,19 @@
     - The AI assistant does not read spreadsheets yet (only the brief, documents and opened resources).
     - Charts and pivot tables are not part of FortuneSheet 1.0.4.
     - Two members editing the same cell at the same moment: the later one in the shared order wins (as in Google Sheets), and the sheet is rebuilt on the other screen, which closes a cell edit that was open there.
+- **2026-12-05, keystrokes and clipboard text in both courses (PI request).**
+  - Found: both courses were already recorded by the app-wide collector (PI decision 2026-11-25). It stores typing bursts with each key and its key-down offset plus the field's text (`keystroke_logs`), and copy, cut and paste with the text (`clipboard_logs`). There is no consent filter in `apps/api/src/logs`. In the last two days the demo collab accounts produced 248 bursts (documents, spreadsheets, chat, AI box) and 24 clipboard events with text.
+  - Gaps fixed (`useInteractionLogger.ts`, new `copyText.ts`):
+    - Key-up times: each key now also has `u` (key-up offset), so dwell is `u - t` and flight times follow from `t`.
+    - Copy buttons were not recorded at all, because the Clipboard API fires no copy event. The chatbot code-block copy (prompting course), the collab AI assistant's Copy and the notes panel's copy now go through `copyText()`. That records a `copy` row with the text, `sourceElement` `button[copy:<source>]`, and the AI turn id where there is one.
+    - Copies from widgets that set the clipboard themselves (the spreadsheet grid) were recorded with no text, because the collector read the page selection, which is empty there. The collector now reads what was put on the clipboard first.
+    - The spreadsheet fires several copy events for one Ctrl+C. An identical copy, cut or paste within 500 ms is now recorded once.
+  - Docs: `CONTEXT.md` (data protection) corrected. It had said keystrokes are not stored.
+  - Verified: new `e2e/capture-text.e2e.spec.ts`, counting rows only once the server accepted them (2xx), and checked in the database:
+    - prompting course: typing in an answer box is stored with key-up times and text; a keyboard copy and a paste are stored with the text;
+    - collab workspace: document typing with keys and text; the AI assistant's Copy button with text and its source; a spreadsheet cell copy with the cell text (one row).
+  - Open questions:
+    - The puzzle and knowledge-check notice (`docs/EF_battery_v2/CONSENT_NOTICE.md`) says "We do not record your keystrokes outside the answer boxes". The app-wide collector records every text field it can see, on those pages too. Check those pages, or reword the notice, with the ethics committee.
+    - Several process-mining documents (the gals-pm prompt package, STUDIO_ARCHITECTURE.md) still say keystrokes and clipboard text are not stored. They are outside this branch's docs and need updating where they live.
+    - A burst in a long document stores the field's text (up to 10,000 characters) each time. That grows `keystroke_logs` quickly in long shared documents. The text is also in the Yjs history, so the burst text could be limited for collab documents if storage becomes a concern.
 

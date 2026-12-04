@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { api } from '../api';
 import { enqueue, flushStreams } from '../capture/streamQueues';
+import { COPY_EVENT, type CopyInfo } from './copyText';
 import { provenanceOf } from '../../components/interactive-lesson/prompt-lab/aiOutputs';
 
 const FLUSH_INTERVAL_MS = 30_000;
@@ -121,7 +122,8 @@ interface Burst {
   startTime: number;
   lastTime: number;
   longestGap: number;
-  keys: Array<{ k: string; t: number }>;
+  /** k: key, t: key-down offset (ms from burst start), u: key-up offset (dwell = u - t). */
+  keys: Array<{ k: string; t: number; u?: number }>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -308,12 +310,29 @@ export function useInteractionLogger({
       else b.timer = setTimeout(() => endBurst(fieldId), BURST_IDLE_MS);
     };
 
+    // Key-up times, so dwell (how long each key is held) is recorded too:
+    // the latest press of that key in the burst that has no release yet.
+    const onKeyUp = (e: KeyboardEvent) => {
+      const el = editableOf(e.target);
+      if (!el) return;
+      const b = keystrokeState.current.get(fieldIdOf(el));
+      if (!b || b.sensitive) return;
+      for (let i = b.keys.length - 1; i >= 0; i--) {
+        const key = b.keys[i]!;
+        if (key.k === e.key && key.u === undefined) {
+          key.u = Date.now() - b.startTime;
+          break;
+        }
+      }
+    };
+
     const onBlur = (e: FocusEvent) => {
       const el = editableOf(e.target);
       if (el) endBurst(fieldIdOf(el));
     };
 
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', onKeyUp);
     document.addEventListener('blur', onBlur, true);
 
     // ─── Collector 5: Page Visibility ─────────────────
@@ -377,7 +396,13 @@ export function useInteractionLogger({
     // at 10,000 characters; textLength is always the full length. Nothing
     // from password fields.
 
+    // Some widgets (the spreadsheet grid) fire several copy events for one
+    // Ctrl+C: an identical event within half a second is one action.
+    let lastClip = { action: '', text: '', at: 0 };
     const clip = (action: 'copy' | 'cut' | 'paste', e: ClipboardEvent, text: string) => {
+      const at = Date.now();
+      if (action === lastClip.action && text === lastClip.text && at - lastClip.at < 500) return;
+      lastClip = { action, text, at };
       const el = editableOf(e.target);
       const sensitive = el ? isSensitive(el) : false;
       enqueue('clipboard', sessionId, userId, {
@@ -422,8 +447,29 @@ export function useInteractionLogger({
           }
         : {};
     };
-    const onCopy = (e: ClipboardEvent) => clip('copy', e, selectedText(e.target));
-    const onCut = (e: ClipboardEvent) => clip('cut', e, selectedText(e.target));
+    // What the page put on the clipboard (editors and the spreadsheet grid set
+    // it themselves, often with no page selection), else the selection.
+    const copiedText = (e: ClipboardEvent) =>
+      e.clipboardData?.getData('text/plain') || selectedText(e.target);
+    const onCopy = (e: ClipboardEvent) => clip('copy', e, copiedText(e));
+    const onCut = (e: ClipboardEvent) => clip('cut', e, copiedText(e));
+    // Copy buttons (Clipboard API, no copy event): see copyText.ts.
+    const onCopyButton = (e: Event) => {
+      const d = (e as CustomEvent<CopyInfo & { text?: string }>).detail ?? {};
+      const text = typeof d.text === 'string' ? d.text : '';
+      if (!text) return;
+      enqueue('clipboard', sessionId, userId, {
+        action: 'copy',
+        textLength: text.length,
+        sourceElement: `button[copy:${d.source ?? 'copy-button'}]`,
+        pageUrl: window.location.pathname,
+        timestamp: Date.now(),
+        text: text.slice(0, TEXT_CAP),
+        ...(d.matchedTurnId ? { matchedTurnId: d.matchedTurnId } : {}),
+        ...(d.sourceChannel ? { sourceChannel: d.sourceChannel } : {}),
+      });
+    };
+    window.addEventListener(COPY_EVENT, onCopyButton);
     const onPaste = (e: ClipboardEvent) => clip('paste', e, e.clipboardData?.getData('text') ?? '');
     window.addEventListener('copy', onCopy);
     window.addEventListener('cut', onCut);
@@ -514,6 +560,7 @@ export function useInteractionLogger({
       window.removeEventListener('click', onClick, true);
       window.removeEventListener('scroll', onScroll);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keyup', onKeyUp);
       document.removeEventListener('blur', onBlur, true);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('blur', onWindowBlur);
@@ -521,6 +568,7 @@ export function useInteractionLogger({
       window.removeEventListener('copy', onCopy);
       window.removeEventListener('cut', onCut);
       window.removeEventListener('paste', onPaste);
+      window.removeEventListener(COPY_EVENT, onCopyButton);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('beforeunload', onBeforeUnload);

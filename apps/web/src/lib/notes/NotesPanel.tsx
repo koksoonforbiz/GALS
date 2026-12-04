@@ -11,6 +11,7 @@ import {
 import type { StudyNote, StudyNoteColor } from '@ats/shared';
 import { NOTE_COLORS, noteBarClass } from './colors';
 import { useNotes } from './NotesContext';
+import { copyText } from '../interaction-log/copyText';
 
 /**
  * The Notes view of the right-hand panel (alternates with the Learning
@@ -109,7 +110,7 @@ export function NotesPanel({ itemOrder }: { itemOrder: Record<string, number> })
       }
     }
     try {
-      await navigator.clipboard.writeText(lines.join('\n').trim());
+      await copyText(lines.join('\n').trim(), { source: 'notes' });
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {

@@ -63,11 +63,15 @@ The work must not change how GALS behaves for any existing course.
 - Research exports stay on the server or approved storage.
 
 ## Data protection
-- Collab courses capture typed text (shared documents, chat, comments, AI chats). The
-  course requires the in-app text-capture consent at enrolment, with a collab-specific
-  consent text. Without consent the student cannot enter the workspace.
-- Keystrokes are still not stored as a keystroke stream. The shared document's edit
-  history (Yjs updates tagged with the author) is stored, because it is the research
+- Collab courses capture typed text (shared documents, chat, comments, AI chats). Consent
+  is the study consent form (PI decision, DESIGN.md D9); there is no in-app consent gate.
+- Keystrokes and clipboard text are recorded in every course, the collab workspace
+  included (PI decisions 2026-11-25 and 2026-12-05): the app-wide collector
+  (apps/web/src/lib/interaction-log/useInteractionLogger.ts) stores each typing burst with
+  every key and its key-down and key-up times plus the field's text (keystroke_logs), and
+  every copy, cut and paste with its text, including copy buttons (clipboard_logs).
+  Password and one-time-code fields keep counts only. The shared document's edit history
+  (Yjs updates tagged with the author) is also stored, because it is the research
   instrument for contribution.
 - Photos have location and device metadata removed on upload.
 - Exports are pseudonymised with the existing study salt. Demo accounts are flagged and

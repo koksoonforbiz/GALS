@@ -7,6 +7,7 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import { Check, Copy } from 'lucide-react';
 import 'highlight.js/styles/github.css';
+import { copyText } from '../lib/interaction-log/copyText';
 
 /**
  * Shared rich-content renderer for every assistant / user message on the
@@ -121,7 +122,7 @@ function CodeBlock({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(rawText);
+      await copyText(rawText, { source: 'chat-code-block' });
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
