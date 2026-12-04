@@ -377,3 +377,44 @@
 - **2026-12-04, weekly goal Edit (PI request after Prompt 10).**
   - Any member can change this week's goal with "Edit" next to it in the bar. The pop-up opens with the current goal ("Change this week's group goal"); saving adds a new version, which everyone sees at once. Staff keep every version under Self-reports. Opening Edit is the student's own action, so it logs no `AFFORDANCE_` events; `COLLAB_GROUP_GOAL_SET` has `edited: true`.
   - Verified: `collab-probes.integration.spec.ts` (a teammate's change becomes the current goal; staff see all three versions); `collab-prompts.e2e.spec.ts` (the teammate edits, the first member sees the new goal live, the teacher sees it under Self-reports).
+- **2026-12-04, Prompt 11 (hardening, operations and the PoC deployment runbook).**
+  - What changed:
+    - Regression:
+      - New `e2e/collab-regression.e2e.spec.ts`: with `COLLAB_ENABLED=true`, a student completes slides in the existing interactive prompting course. The gate holds, the answers save and auto-advance, every activity batch is stored, and no collab pop-up, group bar or request appears beyond the status checks.
+      - Full baselines compared in `BASELINE.md`.
+    - Multi-user: new `e2e/collab-group.e2e.spec.ts`. Four demo students in one group, in a project created for the run and archived afterwards:
+      - weekly goal; simultaneous editing on four lines, each member's words on their own line; offline and reconnect;
+      - chat with an image; AI insert with provenance; paste with a source chip;
+      - submission, reflection, and live peer-rating reminders for all four, with one full rating;
+      - the meeting-log question in a member's next session;
+      - the teacher's Self-reports.
+    - Failure drills: new `e2e/collab-failure.e2e.spec.ts`. It stops and starts services through commands given in the environment, so the same test runs locally or on staging.
+      - Collab service stopped mid-edit: words typed at the drop stay on screen; the editor pauses read-only ("Live editing is paused", as designed in Prompt 4); the service comes back, the clients reconnect by themselves, and a fresh page load has every word.
+      - API restart: the open workspace still sends chat and reconnects the document.
+      - Redis restart, checked by hand: sign-in, room tickets and chat still work.
+      - ClamAV down: covered by `collab-chat.integration.spec.ts` (fails closed with a friendly message).
+    - Load test: new `tools/collab-load/load.ts`. Synthetic groups type in shared documents and signal in the group room, with a latency probe; results in `docs/collab/LOAD_TEST.md`. Also new `tools/collab-load/ws-check.ts`, the WebSocket check through Imperva (document sync with an acknowledged edit, room over WebSocket and over long-polling, idle behaviour).
+    - Operations (`deploy/ops/`, installed by hand on lithium, not by a deploy):
+      - `backup.sh`: nightly Postgres dump, MinIO data, row counts and checksums; optional rsync off the server; retention deletes only its own `gals-nightly-*` files;
+      - `restore-to-staging.sh`: restores into staging only and compares exact row counts;
+      - `disk-monitor.sh`: `/home` and the Docker data directory at 70% and 85%, BullMQ waiting lists, Redis down; webhook and/or email, at most every 6 hours per condition;
+      - systemd user units: `gals-backup.timer` at 02:30 and `gals-monitor.timer` every 15 minutes;
+      - `ops.env.example` and a README.
+    - `docs/collab/DEPLOY.md`, the runbook: the definition of done (checklist at the top), build and transfer, backup and tags, settings, additive migrations, start and verify, the course, accounts and AI assistant setup, the WebSocket check through Imperva, the certificate expiry on 10 January 2027, operations (backups, monitor, `LLM_DAILY_COST_CAP_USD`, Bedrock Guardrail), rollback, staging drills, and the deploy history.
+    - `docs/two-door/config-inventory.md`: the LLM cost cap, the guardrail, the collab AI cap, and the operations settings.
+  - Fixes found by the new tests (committed separately as ba40e19):
+    - Teammates' caret name tags had no styles: they rendered as full-width bars that pushed lines down while people clicked, so words could land on the wrong line. They are now small tags above a thin caret.
+    - A submission now pushes `probes:update`, so teammates see the new peer-rating reminder without a reload.
+  - New tables, migrations, routes and flags: none.
+  - Verified:
+    - API: full suite 113 suites, 1,020 passed; collab suites 13 and 78 after the fixes.
+    - Browser, each spec on its own: `collab-group`, `collab-failure` (collab stop and API restart), `collab-regression`, `collab-isolation`, `collab-editor`, `collab-workspace` and `collab-prompts` pass. The earlier collab specs passed after Prompt 10. A stricter `collab-group` check (each member's words on their own line) failed. It is recorded under open questions and not asserted.
+    - Load, local stack, 30 groups of 4 for 15 minutes: p95 edit latency 2 ms, 0 connection failures, collab service about 9% of one core and 238 MB, Postgres +55 MB.
+    - `disk-monitor.sh` was tried in WSL (thresholds, one alert per condition, state kept). `backup.sh` and `restore-to-staging.sh` pass `bash -n` but have not run on lithium.
+  - Open questions:
+    - **WebSockets through Imperva are blocked** (4 Dec: wss closes with 1006; the same sockets work through the SSH tunnel). Until SMU IT enables WebSocket support for gals.foodai.org, live documents and chat work only through the tunnel. Confirm with a real browser.
+    - **Staging is not set up yet**, so the staging load run, the staging restore check and the rollback rehearsal in the definition of done are still to do. They need a go-ahead: staging uses about 4 GB of memory and its own disk.
+    - **Backups and alerts:** before installing the timers, choose an off-server backup target and an alert webhook or email. With 14 days of retention, nightly backups need more space than `/home` has free (about 50 GB) unless an off-server target is used or retention is shorter.
+    - **AI spend:** `LLM_DAILY_COST_CAP_USD` is still unset on lithium. Suggested 25 for the PoC.
+    - **Typing collisions (priority before a real study):** in the four-member test (all typing on their own line at the same moment), two members' words went in at the start of the document instead of their own line. Their carets were reset to the start, apparently while teammates' changes were being merged. Nothing is lost and everyone ends with the same text, but words land in the wrong place. The caret tags now render properly (fixed above), so the cause is the editor binding's caret handling under concurrent remote changes (`@tiptap/y-tiptap`), not the layout. It needs its own investigation: a minimal reproduction with two clients, then a fix or an upgrade of the binding.
+    - **Editing pauses during an outage:** when the collab service is down, students can read but not type until it returns, as designed in Prompt 4. Their last words before the drop are kept.

@@ -1,0 +1,17 @@
+{
+  "name": "collab-load",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Load test for the collaborative project course real-time service (apps/collab): simulated groups typing in shared documents and signalling in the group room. docs/collab/LOAD_TEST.md.",
+  "type": "module",
+  "scripts": {
+    "load": "node --disable-warning=ExperimentalWarning load.ts"
+  },
+  "dependencies": {
+    "@hocuspocus/provider": "^4.9.0",
+    "pg": "^8.23.1",
+    "socket.io-client": "^4.8.3",
+    "ws": "^8.23.1",
+    "yjs": "^13.6.33"
+  }
+}

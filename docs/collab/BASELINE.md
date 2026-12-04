@@ -40,3 +40,13 @@ Command: `pnpm exec playwright test $(git ls-files 'e2e/*.spec.ts') e2e/collab-i
 | Entry chunk, staff | 3,996,148 bytes | 3,996,372 (+224) |
 | `apps/collab` tests (node --test) | n/a | 3 passed |
 | Typecheck (turbo, all packages) | OK | OK |
+
+## Prompt 11 comparison (4 December 2026, after Prompt 10 and fixes, commit ba40e19 plus the Prompt 11 tree)
+
+| Suite | Baseline (Prompt 2) | Prompt 11 | Notes |
+|---|---|---|---|
+| API (Jest) | 101 suites, 952 tests | 113 suites, 1,020 tests, all passed | +12 collab suites and tests; no existing test changed result |
+| Playwright, committed specs, no stack credentials | 32 passed, 12 skipped, 2 failed, 5 did not run | 40 passed, 24 skipped, 2 failed, 5 did not run | +8 collab unit tests; +12 collab end-to-end specs, gated on credentials like the others. Same 2 environmental failures (`happy-path`, `dialogue-learning` need a dev server on port 5173). |
+| `collab-isolation` (prompting course, switch on) | passed | passed | webcam still 800 kbit/s on the lesson |
+| `collab-regression` (new: slide lesson completed with the switch on) | n/a | passed | gates, saves, batches stored, no collab pop-up or request beyond the status checks |
+| `interactive-lesson` with the switch on | passed (switch off) | see DEPLOY.md: run before each deploy | |

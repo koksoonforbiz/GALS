@@ -1,0 +1,7 @@
+# systemd --user unit: disk and queue monitor (docs/collab/DEPLOY.md, "Monitoring").
+[Unit]
+Description=GALS disk and queue monitor
+
+[Service]
+Type=oneshot
+ExecStart=%h/gals/repo/deploy/ops/disk-monitor.sh

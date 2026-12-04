@@ -1,0 +1,13 @@
+# systemd --user unit: nightly GALS backup (docs/collab/DEPLOY.md, "Backups").
+# Install: see deploy/ops/README.md. Linger is enabled for the service user,
+# so user timers run without a login session.
+[Unit]
+Description=GALS nightly backup (Postgres and MinIO)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/gals/repo/deploy/ops/backup.sh
+Nice=10
+IOSchedulingClass=idle
