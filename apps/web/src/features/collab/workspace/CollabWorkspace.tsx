@@ -719,6 +719,7 @@ export default function CollabWorkspace({
                 access={ws.access}
                 me={{ id: user.id, name: user.name }}
                 members={ws.group.members}
+                title={docs.find((d) => d.id === active)?.title ?? 'Document'}
                 onReady={onEditorReady}
                 onCommentRequest={onCommentRequest}
                 onPaste={onPaste}

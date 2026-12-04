@@ -14,6 +14,10 @@ import { COLLAB_COLORS, colorFor } from './collabColors';
 import { addTransaction, emptyWindow, hasEdits } from './editCapture';
 import { authorsInView, clientsInView } from './viewportCapture';
 import { lastInputAt, T_IDLE_MS } from '../../../lib/capture/activeTime';
+import { counts, formattingExtensions, pageGeometry } from './docFormatting';
+import { setPageGeometry } from './docPages';
+import DocToolbar from './DocToolbar';
+import { uploadAttachment } from './chatModel';
 
 /** COLLAB_DOC_VIEWPORT cadence while reading (DESIGN.md section 7). */
 const VIEWPORT_MS = 5_000;
@@ -133,6 +137,8 @@ export interface DocEditorProps {
   me: { id: string; name: string };
   /** Group members, to turn authors in view into user ids (Prompt 9). */
   members?: Array<{ id: string; name: string }>;
+  /** Document title (print, download). */
+  title?: string;
 }
 
 function wsUrl(): string {
@@ -197,6 +203,7 @@ function DocEditorLive({
   onReady,
   onCommentRequest,
   onPaste,
+  title = 'Document',
 }: DocEditorProps & { conn: Conn }) {
   const { ydoc, provider, pud } = conn;
   const { track } = useActivityLog();
@@ -251,7 +258,11 @@ function DocEditorLive({
         },
       },
       extensions: [
-        StarterKit.configure({ undoRedo: false }),
+        StarterKit.configure({
+          undoRedo: false,
+          link: { openOnClick: false, autolink: true, protocols: ['http', 'https', 'mailto'] },
+        }),
+        ...formattingExtensions(),
         YChange,
         CollabImage,
         CommentHighlights,
@@ -469,6 +480,53 @@ function DocEditorLive({
     return () => onReady(null);
   }, [editor, onReady, documentId]);
 
+  // Pages (A4 proportions) as wide as the panel allows, up to a real A4 width.
+  const lastWidth = useRef(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!editor || !el) return;
+    const fit = () => {
+      const g = pageGeometry(el.clientWidth - 32);
+      if (Math.abs(g.width - lastWidth.current) < 4) return;
+      lastWidth.current = g.width;
+      setPageGeometry(editor, g);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [editor]);
+
+  // Word count for the status line, refreshed at most once a second.
+  const [wordCount, setWordCount] = useState({ words: 0, characters: 0 });
+  useEffect(() => {
+    if (!editor) return;
+    let timer = 0;
+    const update = () => {
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        setWordCount(counts(editor));
+      }, 1000);
+    };
+    setWordCount(counts(editor));
+    editor.on('update', update);
+    return () => {
+      editor.off('update', update);
+      window.clearTimeout(timer);
+    };
+  }, [editor]);
+
+  const insertImageFile = async (file: File) => {
+    if (!editor) return;
+    const a = await uploadAttachment(groupId, file);
+    editor
+      .chain()
+      .focus()
+      .insertContent({ type: 'collabImage', attrs: { attachmentId: a.id, alt: a.originalName } })
+      .run();
+  };
+
   // Copies from this document carry a GALS marker, so a paste into another
   // document of the group shows where it came from (Prompt 8).
   const markCopy = (e: ClipboardEvent<HTMLDivElement>) => {
@@ -615,6 +673,9 @@ function DocEditorLive({
         >
           Version history
         </button>
+        <span className="ml-auto text-gray-500" data-testid="collab-word-count">
+          {wordCount.words} {wordCount.words === 1 ? 'word' : 'words'}
+        </span>
       </div>
 
       <style>
@@ -626,7 +687,24 @@ function DocEditorLive({
           // these rules the tag is a block element: a full-width bar that pushes
           // the text down and moves lines while people click.
           '.collaboration-carets__caret{border-left:1px solid;border-right:1px solid;margin-left:-1px;margin-right:-1px;pointer-events:none;position:relative;word-break:normal}' +
-          '.collaboration-carets__label{position:absolute;top:-1.35em;left:-1px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:normal;padding:1px 4px;white-space:nowrap;user-select:none;pointer-events:none}'}
+          '.collaboration-carets__label{position:absolute;top:-1.35em;left:-1px;border-radius:3px 3px 3px 0;color:#fff;font-size:11px;font-weight:600;line-height:normal;padding:1px 4px;white-space:nowrap;user-select:none;pointer-events:none}' +
+          // Pages: white sheets on grey, Google Docs style (gaps and page numbers are widgets from docPages.ts).
+          '.collab-pages .ProseMirror{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18);margin:0 auto;outline:none;color:#111}' +
+          '.collab-page-gap-band{background:#f3f4f6;box-shadow:inset 0 3px 3px -3px rgba(0,0,0,.18),inset 0 -3px 3px -3px rgba(0,0,0,.18)}' +
+          '.collab-page-number{color:#9ca3af;font-size:11px}' +
+          '.collab-page-break{position:relative;border-top:1px dashed #9ca3af;margin:18px 0;height:0}' +
+          ".collab-page-break::after{content:'Page break';position:absolute;top:-9px;left:50%;transform:translateX(-50%);background:#fff;padding:0 6px;font-size:10px;color:#6b7280}" +
+          '.collab-find-match{background:#fef08a}.collab-find-current{background:#fb923c;color:#fff}' +
+          '.collab-pages table{border-collapse:collapse;width:100%;margin:8px 0;table-layout:fixed}' +
+          '.collab-pages td,.collab-pages th{border:1px solid #d1d5db;padding:4px 6px;vertical-align:top;position:relative}' +
+          '.collab-pages th{background:#f3f4f6;font-weight:600}' +
+          '.collab-pages td>p,.collab-pages th>p{margin:0}' +
+          '.collab-pages .selectedCell::after{content:"";position:absolute;inset:0;background:rgba(59,130,246,.15);pointer-events:none}' +
+          '.collab-pages ul[data-type=taskList]{list-style:none;padding-left:0}' +
+          '.collab-pages ul[data-type=taskList] li{display:flex;gap:6px;align-items:flex-start}' +
+          '.collab-pages ul[data-type=taskList] li>label{margin-top:2px}' +
+          '.collab-pages ul[data-type=taskList] li>div{flex:1}' +
+          '.collab-pages a{color:#2563eb;text-decoration:underline}'}
       </style>
       {hint && (
         <div className="border-b border-amber-200 bg-amber-50 px-3 py-1 text-xs text-amber-800">
@@ -655,10 +733,22 @@ function DocEditorLive({
         </div>
       )}
 
+      <DocToolbar
+        editor={editor}
+        editable={
+          access === 'write' &&
+          (status === 'live' || status === 'offline' || status === 'connecting') &&
+          !authorship &&
+          !viewing
+        }
+        title={title}
+        onImageFile={access === 'write' ? insertImageFile : undefined}
+      />
+
       <div className="flex min-h-0 flex-1">
         <div
           ref={scrollRef}
-          className="min-h-0 flex-1 overflow-y-auto px-6 py-4"
+          className="collab-pages min-h-0 flex-1 overflow-auto bg-gray-100 px-4 py-4"
           data-replay-region={`collab-editor:${documentId}`}
           data-replay-mask="editor"
           onCopy={markCopy}
@@ -666,7 +756,7 @@ function DocEditorLive({
         >
           <EditorContent
             editor={editor}
-            className={`prose prose-sm max-w-none focus:outline-none ${authorship ? 'collab-authorship' : ''}`}
+            className={`prose prose-sm mx-auto max-w-none focus:outline-none ${authorship ? 'collab-authorship' : ''}`}
           />
         </div>
         {versions && (

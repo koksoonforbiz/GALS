@@ -30,6 +30,55 @@ function sampleDoc(): Y.Doc {
 }
 
 describe('submission export', () => {
+  it('keeps Google Docs style formatting with safe styles only (tables, colours, fonts, alignment, tasks, page breaks)', () => {
+    const doc = new Y.Doc();
+    const frag = doc.getXmlFragment('default');
+    const p = new Y.XmlElement('paragraph');
+    p.setAttribute('textAlign', 'center');
+    const t = new Y.XmlText();
+    t.insert(0, 'Red', {
+      textStyle: { color: '#ff0000', fontFamily: 'Georgia, serif', fontSize: '18px' },
+    });
+    t.insert(3, ' evil', { textStyle: { color: 'red;background:url(x)', fontSize: '1e9px' } });
+    t.insert(8, ' hl', { highlight: { color: '#fde047' } });
+    t.insert(11, ' H2O', { subscript: {} });
+    p.insert(0, [t]);
+    const table = new Y.XmlElement('table');
+    const row = new Y.XmlElement('tableRow');
+    const th = new Y.XmlElement('tableHeader');
+    th.setAttribute('colspan', 2 as unknown as string);
+    const thp = new Y.XmlElement('paragraph');
+    const tht = new Y.XmlText();
+    tht.insert(0, 'Quarter');
+    thp.insert(0, [tht]);
+    th.insert(0, [thp]);
+    row.insert(0, [th]);
+    table.insert(0, [row]);
+    const tasks = new Y.XmlElement('taskList');
+    const item = new Y.XmlElement('taskItem');
+    item.setAttribute('checked', true as unknown as string);
+    const ip = new Y.XmlElement('paragraph');
+    const it2 = new Y.XmlText();
+    it2.insert(0, 'Done');
+    ip.insert(0, [it2]);
+    item.insert(0, [ip]);
+    tasks.insert(0, [item]);
+    const brk = new Y.XmlElement('pageBreak');
+    frag.insert(0, [p, table, tasks, brk]);
+    const html = nodeToHtml(fragmentToJson(frag));
+    expect(html).toContain('<p style="text-align:center">');
+    expect(html).toContain(
+      `<span style="color:#ff0000;font-family:Georgia, serif;font-size:18px">Red</span>`,
+    );
+    expect(html).not.toContain('url(');
+    expect(html).not.toContain('1e9px');
+    expect(html).toContain('<mark style="background-color:#fde047"> hl</mark>');
+    expect(html).toContain('<sub> H2O</sub>');
+    expect(html).toContain('<table><tr><th colspan="2"><p>Quarter</p></th></tr></table>');
+    expect(html).toContain('<li class="task">&#9745; <p>Done</p></li>');
+    expect(html).toContain('<div class="page-break"></div>');
+  });
+
   it('converts the Tiptap fragment to ProseMirror JSON', () => {
     const json = fragmentToJson(sampleDoc().getXmlFragment('default'));
     expect(json.type).toBe('doc');
