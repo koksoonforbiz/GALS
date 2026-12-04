@@ -19,7 +19,7 @@ import { requestDoor } from '../common/door/door.decorator';
 import { CollabEnabledGuard } from './collab.guards';
 import { CollabDocsService } from './collab-docs.service';
 import { CollabSubmissionsService } from './collab-submissions.service';
-import { CollabPreviewService } from './collab-preview.service';
+import { CollabPreviewService, TABLE_ROWS } from './collab-preview.service';
 import { CollabRealtimeService } from './collab-realtime.service';
 
 interface Req {
@@ -31,7 +31,7 @@ const Submit = z.object({ milestoneId: z.string().uuid(), documentId: z.string()
 
 const CreateDocument = z.object({
   title: z.string().trim().min(1).max(200),
-  kind: z.enum(['proposal', 'analysis', 'report', 'other']).optional(),
+  kind: z.enum(['proposal', 'analysis', 'report', 'other', 'sheet']).optional(),
 });
 
 /**
@@ -86,6 +86,13 @@ export class CollabDocsController {
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return html;
+  }
+
+  /** A CSV or XLSX resource as a table to import into a group spreadsheet (up to 5,000 rows). */
+  @Get('resources/:resourceId/table')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  table(@Request() req: Req, @Param('resourceId', new ParseUUIDPipe()) resourceId: string) {
+    return this.previews.preview(resourceId, req.user, TABLE_ROWS);
   }
 
   /** First rows of a CSV or XLSX resource as a table. */

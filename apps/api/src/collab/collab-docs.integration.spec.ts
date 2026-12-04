@@ -393,6 +393,64 @@ describe('Collab documents and tickets (integration)', () => {
       rows: [['orders', 'yes']],
       sheet: 'Data',
     });
+
+    // "Open as a group spreadsheet": the whole table (up to 5,000 rows), members only.
+    const many = ['n,value', ...Array.from({ length: 120 }, (_, i) => `${i},${i * 2}`)].join(
+      String.fromCharCode(10),
+    );
+    const big = await http()
+      .post(`/api/collab/admin/projects/${project!.projectId}/resources`)
+      .set(as('teacher'))
+      .attach('file', Buffer.from(many), { filename: 'many.csv', contentType: 'text/csv' })
+      .expect(201);
+    const preview = await http()
+      .get(`/api/collab/resources/${big.body.id}/preview`)
+      .set(as('member'))
+      .expect(200);
+    expect(preview.body.rows).toHaveLength(50);
+    const table = await http()
+      .get(`/api/collab/resources/${big.body.id}/table`)
+      .set(as('member'))
+      .expect(200);
+    expect(table.body).toMatchObject({ columns: ['n', 'value'], totalRows: 120, truncated: false });
+    expect(table.body.rows).toHaveLength(120);
+    await http().get(`/api/collab/resources/${big.body.id}/table`).set(as('nonMember')).expect(403);
+  });
+
+  it('spreadsheets: a document kind of their own, not offered as a submission', async () => {
+    const sheet = await http()
+      .post(`/api/collab/groups/${ids.group}/documents`)
+      .set(as('member'))
+      .send({ title: 'Budget', kind: 'sheet' })
+      .expect(201);
+    expect(sheet.body.kind).toBe('sheet');
+    const list = await http()
+      .get(`/api/collab/groups/${ids.group}/documents`)
+      .set(as('member2'))
+      .expect(200);
+    expect(list.body.documents.find((d: { id: string }) => d.id === sheet.body.id)).toMatchObject({
+      kind: 'sheet',
+    });
+    await http()
+      .post(`/api/collab/groups/${ids.group}/documents`)
+      .set(as('member'))
+      .send({ title: 'Bad', kind: 'presentation' })
+      .expect(400);
+    const project = await prisma.collabGroup.findUnique({
+      where: { id: ids.group },
+      select: { projectId: true },
+    });
+    const ms = await http()
+      .post(`/api/collab/admin/projects/${project!.projectId}/milestones`)
+      .set(as('teacher'))
+      .send({ title: 'Data' })
+      .expect(201);
+    const refused = await http()
+      .post(`/api/collab/groups/${ids.group}/submissions`)
+      .set(as('member'))
+      .send({ milestoneId: ms.body.id, documentId: sheet.body.id })
+      .expect(400);
+    expect(refused.body.message).toContain('Spreadsheets cannot be submitted yet');
   });
 
   it('switch off: every document route is 404', async () => {

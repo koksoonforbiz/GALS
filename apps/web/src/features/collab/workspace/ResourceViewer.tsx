@@ -28,16 +28,20 @@ export default function ResourceViewer({
   onClose,
   onDownload,
   downloadPath,
+  onOpenAsSheet,
 }: {
   resource: WorkspaceResource;
   onClose: () => void;
   onDownload: () => void;
   /** Where the short-lived link comes from (chat attachments pinned to resources use their own route). */
   downloadPath?: string;
+  /** Datasets: copy into a new group spreadsheet. */
+  onOpenAsSheet?: () => Promise<void>;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const isPdf = resource.mime === 'application/pdf';
   const isImage = (resource.mime ?? '').startsWith('image/');
 
@@ -97,6 +101,22 @@ export default function ResourceViewer({
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900">
           {resource.title}
         </span>
+        {onOpenAsSheet && (
+          <button
+            type="button"
+            disabled={opening}
+            onClick={() => {
+              setOpening(true);
+              void onOpenAsSheet()
+                .catch(() => setError('This dataset could not be opened as a spreadsheet.'))
+                .finally(() => setOpening(false));
+            }}
+            className="rounded border border-blue-300 bg-blue-50 px-2 py-0.5 text-xs text-blue-800 hover:bg-blue-100 disabled:opacity-40"
+            data-testid="collab-open-as-sheet"
+          >
+            {opening ? 'Opening...' : 'Open as a group spreadsheet'}
+          </button>
+        )}
         <button
           type="button"
           onClick={download}

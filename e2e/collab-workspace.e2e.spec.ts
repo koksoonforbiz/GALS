@@ -102,14 +102,22 @@ test('submission, dataset viewer and the read-only teacher view', async ({ brows
   ).toBeVisible();
 
   // Dataset viewer.
-  await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
+  await a
+    .getByTestId('collab-left-panel')
+    .getByRole('button', { name: /Quarterly figures 2023 to 2026/ })
+    .first()
+    .click();
   await expect(a.getByTestId('collab-dataset-preview')).toBeVisible({ timeout: 15_000 });
   await expect(a.getByTestId('collab-dataset-preview').locator('th').first()).toHaveText('quarter');
   // The document tabs stay visible while a resource is open; a tab goes back to the document.
   await expect(a.getByTestId('collab-doc-tab').filter({ hasText: title })).toBeVisible();
   await a.getByTestId('collab-viewer-back').click();
   await expect(a.getByTestId('collab-resource-viewer')).toHaveCount(0);
-  await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
+  await a
+    .getByTestId('collab-left-panel')
+    .getByRole('button', { name: /Quarterly figures 2023 to 2026/ })
+    .first()
+    .click();
   await expect(a.getByTestId('collab-resource-viewer')).toBeVisible();
   await a.getByTestId('collab-doc-tab').filter({ hasText: title }).click();
   await expect(a.getByTestId('collab-resource-viewer')).toHaveCount(0);

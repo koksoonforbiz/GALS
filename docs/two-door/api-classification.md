@@ -932,6 +932,7 @@ Added in Prompt 5 (2026-12-03), same controller and access rules:
 | GET    | `/api/collab/groups/:groupId/submissions`    | **PUBLIC** | Submissions of the group.                                                                                                                                |
 | GET    | `/api/collab/submissions/:submissionId/html` | **PUBLIC** | Standalone HTML file of the frozen version; `attachment`, `nosniff`, CSP `default-src 'none'`; all text escaped, only http, https and mailto links kept. |
 | GET    | `/api/collab/resources/:resourceId/preview`  | **PUBLIC** | First 50 rows of a CSV or XLSX dataset (same access check as download; files over 10 MB refused).                                                        |
+| GET    | `/api/collab/resources/:resourceId/table`    | **PUBLIC** | The same dataset as a table of up to 5,000 rows and 100 columns, for "Open as a group spreadsheet" (same access check; 10 per minute). Added 2026-12-04. |
 
 Staff only, `CollabAdminController`: `GET /api/collab/admin/courses/:courseId/groups-overview` (each group with members, documents and latest submissions; **private** door).
 

@@ -91,7 +91,11 @@ test('private assistant: grounded reply, insert, share, paste match, privacy and
   });
   await a.locator('.ProseMirror').click();
   await a.keyboard.type(`Intro ${stamp}.`, { delay: 10 });
-  await a.getByRole('button', { name: /Quarterly figures 2023 to 2026/ }).click();
+  await a
+    .getByTestId('collab-left-panel')
+    .getByRole('button', { name: /Quarterly figures 2023 to 2026/ })
+    .first()
+    .click();
   await expect(a.getByTestId('collab-dataset-preview')).toBeVisible({ timeout: 15_000 });
   await a.getByTestId('collab-viewer-back').click();
 

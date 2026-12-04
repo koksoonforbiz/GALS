@@ -94,6 +94,20 @@ export function createDoorConfig(door: Door, build: DoorBuildOptions): UserConfi
         '@tiptap/extension-font-size',
         'react-pdf',
         'pdfjs-dist',
+        // Collab workspace editors (lazy chunks): pre-bundled at dev-server start, so the
+        // first lazy import does not trigger a re-optimisation mid-page (two React copies).
+        '@fortune-sheet/react',
+        '@fortune-sheet/core',
+        '@tiptap/extension-table',
+        '@tiptap/extension-highlight',
+        '@tiptap/extension-subscript',
+        '@tiptap/extension-superscript',
+        '@tiptap/extension-list/task-list',
+        '@tiptap/extension-list/task-item',
+        '@tiptap/extensions/character-count',
+        '@tiptap/extension-text-style/color',
+        '@tiptap/extension-text-style/font-family',
+        '@tiptap/extension-text-style/font-size',
       ],
     },
     server: {

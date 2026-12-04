@@ -459,3 +459,36 @@
     - Cause: the staff entry already contains `prosemirror-tables`, pulled in by the rich-text editor's bubble menu and trimmed to what it uses. The table extension uses much more of that module, so about 22 KB of it now stays in the staff entry. It cannot be split out, because a second copy would break shared classes such as `CellSelection`. Without tables, the staff entry growth is +4,706 (within the limit).
     - Choices: raise the staff limit to about 30 KB in `apps/web/bundle-baseline.json` (it only affects staff, about 6 KB gzipped), or drop tables from the editor. The automatic permission check refused to change the limit without the PI's decision.
     - **Decided 2026-12-04 (PI): keep tables.** The staff entry limit is now +30,720 bytes (`limits.dist-admin` in `apps/web/bundle-baseline.json`, with the reason recorded there); the student limit stays +5,120. Check after the change: student +2,785, staff +27,345, both OK.
+- **2026-12-04, group spreadsheets, Google Sheets style (PI request, item 3).**
+  - What changed:
+    - New document type "Spreadsheet" (`kind: 'sheet'`; a table icon on the tab), built on FortuneSheet 1.0.4 (MIT): formulas, number formats, fonts, colours, borders, merge, freeze, sort and filter, several sheets, insert and delete rows and columns. It loads in its own lazy chunk (about 2.4 MB, 600 KB gzipped), only when a spreadsheet opens; the entry bundles are unchanged (student +2,785, staff +27,345).
+    - "Open as a group spreadsheet" in the dataset viewer copies a CSV or XLSX dataset into a new group spreadsheet: header row bold and frozen, numbers as numbers, up to 5,000 rows and 100 columns (new route `/api/collab/resources/:resourceId/table`). The original resource is unchanged.
+    - "Download sheet as CSV" (values as shown, formula results computed).
+    - Shared through the same collab service, ticket, Yjs document and IndexedDB copy as text documents, so saving, offline edits, access rules and the per-author update log work unchanged:
+      - the Yjs document holds an append-only list of change batches (`sheetOps`, each with the author's user id and name) and an occasional snapshot (`sheetSnap`, every 300 batches);
+      - a spreadsheet opens (or is rebuilt) with its finished contents, worked out from the snapshot and the batches (`sheetReplay.ts`), so changes are never replayed into a grid that is still loading;
+      - teammates' batches are applied live; when two members' batches cross, the order the shared list settles on wins: batches that write different cells are simply applied, and only crossing changes to the same cell, or to rows, columns or sheets, rebuild the sheet;
+      - formulas are recalculated on every member's screen after teammates' changes, from the same cells, so all end with the same results. Derived data (the formula dependency list and recalculated formula results) is not shared: sharing it made two members bounce recalculations back and forth endlessly.
+    - Read only (staff): no toolbar. Editing input (double click, typing, paste, cut, right click, drop) never reaches the grid, and a read-only viewer's changes are never recorded. FortuneSheet's own `allowEdit: false` cannot be used: in 1.0.4 it loops forever on the first click ("maximum update depth exceeded").
+    - Capture: `COLLAB_DOC_EDIT_BATCH` every 10 s with `kind: 'sheet'`, `sheetOpBatches` and `sheetCellOps` (counts only; character counts stay 0).
+    - Spreadsheets are not offered for milestone submissions (the server has no spreadsheet export yet; it answers 400 with a clear message).
+    - Dev server: FortuneSheet and the new editor packages are pre-bundled at start (`vite.config.shared.ts` `optimizeDeps`), otherwise the first lazy import re-optimises mid-page and the page has two React copies.
+  - Tables, migrations and flags: none new. Document kind `sheet` added to the create schema.
+  - Verified:
+    - New `e2e/collab-sheet.e2e.spec.ts`:
+      - values and a formula, checked through the CSV;
+      - a teammate who opens it later sees the same sheet;
+      - a live edit reaches the open teammate and the formula recalculates there;
+      - both type into different cells at once and end with identical sheets;
+      - spreadsheets are not offered for submission;
+      - a dataset opens as a group spreadsheet;
+      - the teacher's read-only view has no toolbar, cannot type, and can download.
+    - New `e2e/collab-sheet.unit.spec.ts` (3): applying batches without a grid (cell edits, partial edits, removals, row and column inserts and deletes, settings, sheets added and deleted; inputs unchanged).
+    - `collab-docs.integration.spec.ts` (8, one new and one extended): the sheet kind; submission refused; the table route returns all 120 rows of a CSV while the preview returns 50; non-members refused.
+    - API collab suites 13 and 80; type checks and lint clean; bundle check OK.
+  - Open questions:
+    - Spreadsheet submissions: a server-side export (CSV or XLSX from the snapshot and batches) would let groups submit a spreadsheet for a milestone.
+    - The AI assistant does not read spreadsheets yet (only the brief, documents and opened resources).
+    - Charts and pivot tables are not part of FortuneSheet 1.0.4.
+    - Two members editing the same cell at the same moment: the later one in the shared order wins (as in Google Sheets), and the sheet is rebuilt on the other screen, which closes a cell edit that was open there.
+

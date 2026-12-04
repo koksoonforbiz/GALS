@@ -40,6 +40,12 @@ export class CollabSubmissionsService {
     if (!document || document.archivedAt || document.groupId !== groupId) {
       throw new BadRequestException('That document is not one of your group documents.');
     }
+    // Group spreadsheets have no server-side export yet (PI request 4 Dec 2026, open question).
+    if (document.kind === 'sheet') {
+      throw new BadRequestException(
+        'Spreadsheets cannot be submitted yet. Submit a document instead, or download the sheet as CSV and share it in the group chat.',
+      );
+    }
 
     const latest = await this.prisma.collabDocUpdate.findFirst({
       where: { documentId: document.id },

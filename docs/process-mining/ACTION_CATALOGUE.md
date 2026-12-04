@@ -361,7 +361,7 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `COLLAB_COMMENT_CREATED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number, `quoteLength`: number |
 | `COLLAB_COMMENT_REPLIED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number |
 | `COLLAB_COMMENT_RESOLVED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string |
-| `COLLAB_DOC_EDIT_BATCH` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `charsInserted`: number, `charsDeleted`: number | `ownCharsDeleted`: number, `othersCharsDeleted`: number, `blocksTouched`: number, `windowMs`: number, `projectId`: string |
+| `COLLAB_DOC_EDIT_BATCH` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `charsInserted`: number, `charsDeleted`: number | `ownCharsDeleted`: number, `othersCharsDeleted`: number, `blocksTouched`: number, `windowMs`: number, `projectId`: string, `kind`: string, `sheetOpBatches`: number, `sheetCellOps`: number |
 | `COLLAB_DOC_OPENED` | ACT | client | instant |  | `documentId`: string, `groupId`: string | `projectId`: string, `access`: string |
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VERSION_VIEWED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |

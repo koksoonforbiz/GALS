@@ -1524,6 +1524,10 @@ export const ACTION_CATALOGUE = {
       blocksTouched: 'number',
       windowMs: 'number',
       projectId: 'string',
+      // Spreadsheets (kind 'sheet'): change batches and cell changes in the window; chars stay 0.
+      kind: 'string',
+      sheetOpBatches: 'number',
+      sheetCellOps: 'number',
     },
   },
   /**

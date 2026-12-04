@@ -79,7 +79,7 @@ export function printDoc(editor: Editor, title: string) {
 
 /** A .doc file (HTML that Word, LibreOffice and Google Docs open). */
 export function downloadDoc(editor: Editor, title: string) {
-  const blob = new Blob(['﻿', htmlDocument(title, cleanBody(editor), true)], {
+  const blob = new Blob(['\uFEFF', htmlDocument(title, cleanBody(editor), true)], {
     type: 'application/msword',
   });
   const a = document.createElement('a');

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -12,6 +12,10 @@ import AiPanel, { AiStaffView } from './AiPanel';
 import CommentsPanel from './CommentsPanel';
 import SourcesPanel, { AddSourceDialog } from './SourcesPanel';
 import GroupPrompts from './GroupPrompts';
+import type { ImportTable } from './SheetEditor';
+
+// The spreadsheet library is large: its own lazy chunk, loaded when a spreadsheet opens.
+const SheetEditor = lazy(() => import('./SheetEditor'));
 import type { PastePayload } from './DocEditor';
 import type { PasteChipData } from './editorExtensions';
 import { useRealtimeEvent } from './realtime';
@@ -78,6 +82,7 @@ const KINDS: Array<[string, string]> = [
   ['analysis', 'Analysis'],
   ['report', 'Final report'],
   ['other', 'Other'],
+  ['sheet', 'Spreadsheet'],
 ];
 const RIGHT_TABS = [
   ['chat', 'Group chat'],
@@ -134,6 +139,7 @@ export default function CollabWorkspace({
   const [opened, setOpened] = useState<Array<{ id: string; title: string }>>([]);
   const [pastes, setPastes] = useState<PasteChipData[]>([]);
   const [addSourceFor, setAddSourceFor] = useState<string | null>(null);
+  const [importFor, setImportFor] = useState<{ docId: string; table: ImportTable } | null>(null);
   const [reflectFor, setReflectFor] = useState<{ milestoneId: string; title: string } | null>(null);
   const rt = useGroupRealtime(groupId, user?.id ?? '', !!ws && !!user);
   const loaded = !!ws;
@@ -386,6 +392,19 @@ export default function CollabWorkspace({
     await load();
   };
 
+  /** A dataset copied into a new group spreadsheet (the original resource is unchanged). */
+  const openAsSheet = async (r: WorkspaceResource) => {
+    const table = await api.get<ImportTable>(`/collab/resources/${r.id}/table`);
+    const doc = await api.post<DocSummary>(`/collab/groups/${groupId}/documents`, {
+      title: `${r.title} (spreadsheet)`.slice(0, 200),
+      kind: 'sheet',
+    });
+    setImportFor({ docId: doc.id, table: { columns: table.columns, rows: table.rows } });
+    await refreshDocs();
+    setViewing(null);
+    setActive(doc.id);
+  };
+
   const openResource = (r: WorkspaceResource) => {
     const meta = {
       resourceId: r.id,
@@ -538,11 +557,13 @@ export default function CollabWorkspace({
                               className="w-full rounded border border-gray-300 px-1 py-0.5 text-xs"
                             >
                               <option value="">Choose a document...</option>
-                              {docs.map((d) => (
-                                <option key={d.id} value={d.id}>
-                                  {d.title}
-                                </option>
-                              ))}
+                              {docs
+                                .filter((d) => d.kind !== 'sheet')
+                                .map((d) => (
+                                  <option key={d.id} value={d.id}>
+                                    {d.title}
+                                  </option>
+                                ))}
                             </select>
                             <p className="text-[11px] text-gray-500">
                               A copy of the document as it is now is saved for your teacher. You can
@@ -662,6 +683,11 @@ export default function CollabWorkspace({
                 className={`rounded px-3 py-1 text-sm ${active === d.id && !viewing && !viewingPinned ? 'bg-blue-600 text-white' : active === d.id ? 'bg-blue-100 text-blue-800' : 'text-gray-700 hover:bg-gray-100'}`}
                 data-testid="collab-doc-tab"
               >
+                {d.kind === 'sheet' && (
+                  <span aria-label="Spreadsheet" className="mr-1">
+                    &#9638;
+                  </span>
+                )}
                 {d.title}
               </button>
             ))}
@@ -709,7 +735,23 @@ export default function CollabWorkspace({
             )}
           </div>
           <div className="relative min-h-0 flex-1">
-            {active ? (
+            {active && docs.find((d) => d.id === active)?.kind === 'sheet' ? (
+              <Suspense
+                fallback={<p className="p-6 text-sm text-gray-500">Opening the spreadsheet...</p>}
+              >
+                <SheetEditor
+                  key={active}
+                  documentId={active}
+                  groupId={groupId}
+                  courseId={courseId}
+                  access={ws.access}
+                  me={{ id: user.id, name: user.name }}
+                  title={docs.find((d) => d.id === active)?.title ?? 'Spreadsheet'}
+                  importTable={importFor?.docId === active ? importFor.table : null}
+                  onImported={() => setImportFor(null)}
+                />
+              </Suspense>
+            ) : active ? (
               <DocEditor
                 key={active}
                 documentId={active}
@@ -761,6 +803,9 @@ export default function CollabWorkspace({
               <ResourceViewer
                 resource={viewing}
                 onClose={() => setViewing(null)}
+                onOpenAsSheet={
+                  canWrite && viewing.kind === 'dataset' ? () => openAsSheet(viewing) : undefined
+                }
                 onDownload={() =>
                   track('COLLAB_RESOURCE_DOWNLOADED', {
                     courseId,
