@@ -188,7 +188,26 @@ describe('Collab group pop-ups (integration)', () => {
           .expect(201)
       ).body,
     ).toEqual({ ask: false });
-    const row = await prisma.collabProbeResponse.findFirst({ where: { kind: 'group_goal' } });
+    // Any member can change it later in the week; the latest is shown, staff keep every version.
+    await http()
+      .post(`/api/collab/groups/${ids.group}/goal`)
+      .set(as('member2'))
+      .send({ goal: 'Finish the data section and the charts' })
+      .expect(201);
+    expect((await state('member').expect(200)).body.goal).toMatchObject({
+      goal: 'Finish the data section and the charts',
+      setBy: 'member2',
+    });
+    expect(await prisma.collabProbeResponse.count({ where: { kind: 'group_goal' } })).toBe(2);
+    await http()
+      .post(`/api/collab/groups/${ids.group}/goal`)
+      .set(as('member'))
+      .send({ goal: 'Finish the data section' })
+      .expect(201);
+    const row = await prisma.collabProbeResponse.findFirst({
+      where: { kind: 'group_goal' },
+      orderBy: { createdAt: 'desc' },
+    });
     expect(row?.weekStart?.toISOString()).toBe(weekStartSgt().toISOString());
     await state('outsider').expect(403);
 
@@ -430,6 +449,7 @@ describe('Collab group pop-ups (integration)', () => {
       ]),
     );
     expect(staff.goals[0]).toMatchObject({ goal: 'Finish the data section', by: 'member' });
+    expect(staff.goals).toHaveLength(3); // every version of the goal
     expect(staff.meetingLogs[0]).toMatchObject({ by: 'member2', met: true, how: 'video_call' });
     expect(staff.reflections[0]).toMatchObject({
       milestone: 'Proposal',

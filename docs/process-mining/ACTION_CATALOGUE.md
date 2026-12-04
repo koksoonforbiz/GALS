@@ -366,7 +366,7 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VERSION_VIEWED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |
 | `COLLAB_DOC_VIEWPORT` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `authorsInView`: object | `projectId`: string, `ownCharsInView`: number, `othersCharsInView`: number, `blocksInView`: number, `windowMs`: number |
-| `COLLAB_GROUP_GOAL_SET` | ACT | client | instant |  | `groupId`: string | `projectId`: string, `goalLength`: number, `msShown`: number |
+| `COLLAB_GROUP_GOAL_SET` | ACT | client | instant |  | `groupId`: string | `projectId`: string, `goalLength`: number, `msShown`: number, `edited`: boolean |
 | `COLLAB_MEETING_LOG_ANSWERED` | ACT | client | instant |  | `groupId`: string, `met`: boolean | `projectId`: string, `how`: string, `minutes`: number, `hasDecided`: boolean, `withDetails`: boolean |
 | `COLLAB_PASTE_WITH_SOURCE` | ACT | client | instant |  | `pasteId`: string, `method`: string, `confidence`: number, `length`: number | `documentId`: string, `domain`: string, `groupId`: string, `projectId`: string |
 | `COLLAB_PEER_RATING_SUBMITTED` | ACT | client | instant |  | `groupId`: string, `milestoneId`: string, `rateeCount`: number | `projectId`: string, `withComments`: number |

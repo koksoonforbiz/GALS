@@ -91,6 +91,8 @@ export default function GroupPrompts({
 }) {
   const [state, setState] = useState<PromptState | null>(null);
   const [popup, setPopup] = useState<Popup | null>(null);
+  // The member opened the goal to change it (not a system prompt: no AFFORDANCE_ events).
+  const [editing, setEditing] = useState(false);
   const [rating, setRating] = useState<PendingRating | null>(null);
   const shownAt = useRef(0);
   const asked = useRef(false);
@@ -123,9 +125,12 @@ export default function GroupPrompts({
     },
     [track, meta],
   );
-  const close = () => setPopup(null);
+  const close = () => {
+    setPopup(null);
+    setEditing(false);
+  };
   const dismiss = () => {
-    if (popup) {
+    if (popup && !editing) {
       track(
         'AFFORDANCE_DISMISSED',
         meta({ affordance: popup, msShown: Date.now() - shownAt.current }),
@@ -189,6 +194,20 @@ export default function GroupPrompts({
                 <>
                   {state.goal.goal}
                   <span className="text-gray-500"> (set by {state.goal.setBy})</span>
+                  {!staffView && popup !== 'collab_group_goal' && (
+                    <button
+                      type="button"
+                      className="ml-2 text-blue-700 underline"
+                      onClick={() => {
+                        shownAt.current = Date.now();
+                        setEditing(true);
+                        setPopup('collab_group_goal');
+                      }}
+                      data-testid="collab-group-goal-edit"
+                    >
+                      Edit
+                    </button>
+                  )}
                 </>
               ) : (
                 <span className="text-gray-500">not set yet.</span>
@@ -243,6 +262,7 @@ export default function GroupPrompts({
           </button>
           {popup === 'collab_group_goal' && (
             <GoalForm
+              initial={editing ? (state.goal?.goal ?? '') : ''}
               onSave={async (goal) => {
                 await api.post(`/collab/groups/${groupId}/goal`, {
                   goal,
@@ -250,7 +270,11 @@ export default function GroupPrompts({
                 });
                 track(
                   'COLLAB_GROUP_GOAL_SET',
-                  meta({ goalLength: goal.length, msShown: Date.now() - shownAt.current }),
+                  meta({
+                    goalLength: goal.length,
+                    msShown: Date.now() - shownAt.current,
+                    edited: editing,
+                  }),
                 );
                 close();
                 await load();
@@ -334,8 +358,14 @@ export default function GroupPrompts({
   );
 }
 
-function GoalForm({ onSave }: { onSave: (goal: string) => Promise<void> }) {
-  const [goal, setGoal] = useState('');
+function GoalForm({
+  initial,
+  onSave,
+}: {
+  initial: string;
+  onSave: (goal: string) => Promise<void>;
+}) {
+  const [goal, setGoal] = useState(initial);
   const [busy, setBusy] = useState(false);
   return (
     <form
@@ -348,7 +378,9 @@ function GoalForm({ onSave }: { onSave: (goal: string) => Promise<void> }) {
       }}
     >
       <p className="mb-1 font-medium text-gray-800">
-        What does your group want to get done this week?
+        {initial
+          ? "Change this week's group goal"
+          : 'What does your group want to get done this week?'}
       </p>
       <p className="mb-2 text-xs text-gray-500">
         Everyone in your group will see it at the top of the workspace.
@@ -365,7 +397,7 @@ function GoalForm({ onSave }: { onSave: (goal: string) => Promise<void> }) {
       <div className="mt-2 text-right">
         <button
           type="submit"
-          disabled={!goal.trim() || busy}
+          disabled={!goal.trim() || goal.trim() === initial || busy}
           className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-40"
         >
           Save goal

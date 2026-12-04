@@ -372,6 +372,8 @@
     4. As staff, open the course's "Collaborative project" tab and click "Self-reports" for the group.
     5. Turn a switch off under the course switches: its pop-up and reminder disappear.
   - Open questions:
-    - Peer ratings open when the group submits for a milestone or when it is past due. Milestones without a due date open only with a submission. Confirm that this matches the study plan.
-    - The weekly goal can be set again by anyone through "Set it" only while no goal exists; a group that wants to change its goal mid-week cannot yet. Add an "Edit" if the study wants it.
+    - Answered 2026-12-04: teachers will give every milestone a due date, so peer ratings open at the due date or earlier with a submission. A goal "Edit" was asked for and is added below.
     - The meeting question needs an earlier session in the group, so a student's first visit is never asked.
+- **2026-12-04, weekly goal Edit (PI request after Prompt 10).**
+  - Any member can change this week's goal with "Edit" next to it in the bar. The pop-up opens with the current goal ("Change this week's group goal"); saving adds a new version, which everyone sees at once. Staff keep every version under Self-reports. Opening Edit is the student's own action, so it logs no `AFFORDANCE_` events; `COLLAB_GROUP_GOAL_SET` has `edited: true`.
+  - Verified: `collab-probes.integration.spec.ts` (a teammate's change becomes the current goal; staff see all three versions); `collab-prompts.e2e.spec.ts` (the teammate edits, the first member sees the new goal live, the teacher sees it under Self-reports).

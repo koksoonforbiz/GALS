@@ -1545,14 +1545,14 @@ export const ACTION_CATALOGUE = {
       windowMs: 'number',
     },
   },
-  /** A member set the group's goal for the week (pop-up, Prompt 10). Goal text is in collab_probe_response. */
+  /** A member set or changed (edited) the group's goal for the week (Prompt 10). Goal text is in collab_probe_response. */
   COLLAB_GROUP_GOAL_SET: {
     level: 'ACT',
     side: 'client',
     kind: 'instant',
     surface: 'K Collaborative project course workspace (/student/collab)',
     required: { groupId: 'string' },
-    optional: { projectId: 'string', goalLength: 'number', msShown: 'number' },
+    optional: { projectId: 'string', goalLength: 'number', msShown: 'number', edited: 'boolean' },
   },
   /** "Has your group talked outside GALS since your last visit?" answered; details in collab_meeting_log. */
   COLLAB_MEETING_LOG_ANSWERED: {

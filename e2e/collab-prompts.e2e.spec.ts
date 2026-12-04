@@ -138,6 +138,17 @@ test('weekly goal, reflection and peer ratings in the workspace; teacher sees th
     await expect(b.getByTestId('collab-group-goal')).toContainText(goal, { timeout: 15_000 });
     await expect(b.getByTestId('collab-group-goal')).toContainText('set by Demo Student 01');
 
+    // The teammate changes the goal with Edit; the first member sees the new one.
+    await b.getByTestId('collab-group-goal-edit').click();
+    const edit = b.getByTestId('collab-popup-collab_group_goal');
+    await expect(edit).toContainText("Change this week's group goal");
+    await expect(edit.getByLabel("This week's group goal")).toHaveValue(goal);
+    const goal2 = `${goal} and draft the summary`;
+    await edit.getByLabel("This week's group goal").fill(goal2);
+    await edit.getByRole('button', { name: 'Save goal' }).click();
+    await expect(a.getByTestId('collab-group-goal')).toContainText(goal2, { timeout: 15_000 });
+    await expect(a.getByTestId('collab-group-goal')).toContainText('set by Demo Student 02');
+
     // Peer ratings: the past-due milestone shows a reminder (never blocking).
     const reminder = a.getByTestId('collab-peer-rating-reminder').filter({ hasText: 'Data check' });
     await expect(reminder).toBeVisible();
@@ -227,7 +238,7 @@ test('weekly goal, reflection and peer ratings in the workspace; teacher sees th
       .locator('tr', { hasText: `Pop-up test ${stamp}` });
     await row.getByTestId('collab-open-self-reports').click();
     const reports = t.getByTestId('collab-self-reports');
-    await expect(reports).toContainText(goal, { timeout: 15_000 });
+    await expect(reports).toContainText(goal2, { timeout: 15_000 });
     await expect(reports).toContainText(`We split the work ${stamp}`);
     await expect(reports.getByTestId('collab-peer-ratings-table')).toContainText(
       `Clear charts ${stamp}`,
