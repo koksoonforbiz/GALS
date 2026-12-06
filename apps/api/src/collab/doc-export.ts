@@ -20,19 +20,78 @@ export interface PmNode {
   marks?: PmMark[];
 }
 
-/** Y.XmlFragment (the Tiptap Collaboration field) to ProseMirror JSON. */
-export function fragmentToJson(fragment: Y.XmlFragment): PmNode {
-  return { type: 'doc', content: childrenToJson(fragment.toArray()) };
+/**
+ * A spreadsheet chart pasted into the document (7 December 2026): the node
+ * holds the link, the document's `chartSnapshots` map what the chart showed
+ * when it was last brought up to date. The export copies that saved chart
+ * into the node (attrs.chart), checked and capped, so a submission keeps the
+ * chart as it was submitted.
+ */
+export interface ExportChart {
+  title: string;
+  type: string;
+  sheetTitle: string;
+  categories: string[];
+  series: Array<{ name: string; values: Array<number | null> }>;
 }
 
-function childrenToJson(children: Array<Y.XmlElement | Y.XmlText | Y.XmlHook>): PmNode[] {
+const MAX_CHART_POINTS = 500;
+const MAX_CHART_SERIES = 8;
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+export function exportChart(snap: unknown): ExportChart | null {
+  const s = snap as {
+    look?: { title?: unknown; type?: unknown };
+    data?: { categories?: unknown; xs?: unknown; series?: unknown };
+    sheetTitle?: unknown;
+  } | null;
+  if (!s?.look || !s.data || !Array.isArray(s.data.series)) return null;
+  const xs = Array.isArray(s.data.xs) ? s.data.xs : null;
+  const cats = Array.isArray(s.data.categories) ? s.data.categories : [];
+  const n = Math.min(MAX_CHART_POINTS, Math.max(cats.length, xs?.length ?? 0));
+  const categories = Array.from({ length: n }, (_, i) =>
+    xs ? String(num(xs[i]) ?? '') : str(cats[i], 120),
+  );
+  const series = (s.data.series as Array<{ name?: unknown; values?: unknown }>)
+    .slice(0, MAX_CHART_SERIES)
+    .map((x) => ({
+      name: str(x?.name, 120),
+      values: Array.from({ length: n }, (_, i) =>
+        Array.isArray(x?.values) ? num(x.values[i]) : null,
+      ),
+    }));
+  return {
+    title: str(s.look.title),
+    type: str(s.look.type, 20),
+    sheetTitle: str(s.sheetTitle),
+    categories,
+    series,
+  };
+}
+
+/** Y.XmlFragment (the Tiptap Collaboration field) to ProseMirror JSON. */
+export function fragmentToJson(fragment: Y.XmlFragment): PmNode {
+  const charts = fragment.doc?.getMap('chartSnapshots');
+  return { type: 'doc', content: childrenToJson(fragment.toArray(), charts) };
+}
+
+function childrenToJson(
+  children: Array<Y.XmlElement | Y.XmlText | Y.XmlHook>,
+  charts?: Y.Map<unknown>,
+): PmNode[] {
   const out: PmNode[] = [];
   for (const child of children) {
     if (child instanceof Y.XmlElement) {
-      const attrs = child.getAttributes() as Record<string, unknown>;
+      const attrs = { ...(child.getAttributes() as Record<string, unknown>) };
+      if (child.nodeName === 'sheetChart') {
+        delete attrs.chart;
+        const chart = exportChart(charts?.get(String(attrs.linkId ?? '')));
+        if (chart) attrs.chart = chart;
+      }
       const node: PmNode = { type: child.nodeName };
       if (Object.keys(attrs).length) node.attrs = attrs;
-      const content = childrenToJson(child.toArray());
+      const content = childrenToJson(child.toArray(), charts);
       if (content.length) node.content = content;
       out.push(node);
     } else if (child instanceof Y.XmlText) {
@@ -202,9 +261,45 @@ export function nodeToHtml(node: PmNode): string {
       const alt = typeof node.attrs?.alt === 'string' && node.attrs.alt ? node.attrs.alt : 'image';
       return `<p class="image">[Image: ${esc(alt)}]</p>`;
     }
+    case 'sheetChart':
+      return chartHtml(node);
     default:
       return inner() ? `<div>${inner()}</div>` : '';
   }
+}
+
+const CHART_TYPES: Record<string, string> = {
+  column: 'Column chart',
+  bar: 'Bar chart',
+  line: 'Line chart',
+  area: 'Area chart',
+  scatter: 'Scatter chart',
+  pie: 'Pie chart',
+  doughnut: 'Doughnut chart',
+};
+
+function chartLabel(node: PmNode): { chart: ExportChart | null; label: string } {
+  const chart = (node.attrs?.chart as ExportChart | undefined) ?? null;
+  const title = chart?.title || str(node.attrs?.title) || 'Chart';
+  const kind = (chart && CHART_TYPES[chart.type]) || 'Chart';
+  const from = chart?.sheetTitle ? ` from the spreadsheet "${chart.sheetTitle}"` : '';
+  return { chart, label: `${kind}: ${title}${from}` };
+}
+
+/** A linked chart as its caption and data table (the values the chart drew). */
+function chartHtml(node: PmNode): string {
+  const { chart, label } = chartLabel(node);
+  if (!chart || !chart.series.length) return `<p class="chart">[${esc(label)}]</p>`;
+  const head = `<tr><th></th>${chart.series.map((s) => `<th>${esc(s.name)}</th>`).join('')}</tr>`;
+  const rows = chart.categories
+    .map(
+      (c, i) =>
+        `<tr><th>${esc(c)}</th>${chart.series
+          .map((s) => `<td>${s.values[i] === null ? '' : esc(String(s.values[i]))}</td>`)
+          .join('')}</tr>`,
+    )
+    .join('');
+  return `<figure class="chart"><figcaption>${esc(label)}</figcaption><table>${head}${rows}</table></figure>`;
 }
 
 /** A standalone HTML file for a submission. */
@@ -230,6 +325,8 @@ table { border-collapse: collapse; width: 100%; margin: .5rem 0; }
 td, th { border: 1px solid #bbb; padding: .25rem .5rem; vertical-align: top; }
 th { background: #f3f4f6; }
 ul.tasks { list-style: none; padding-left: 0; }
+figure.chart { margin: 1rem 0; }
+figure.chart figcaption { font-weight: bold; margin-bottom: .25rem; }
 .page-break { break-after: page; page-break-after: always; border-top: 1px dashed #ccc; margin: 1rem 0; }
 @media print { .page-break { border: 0; margin: 0; } }
 </style>
@@ -263,6 +360,15 @@ export function nodeToText(node: PmNode): string {
   if (node.type === 'text') return node.text ?? '';
   if (node.type === 'hardBreak') return '\n';
   if (node.type === 'collabImage') return `[Image: ${String(node.attrs?.alt ?? 'image')}]\n`;
+  if (node.type === 'sheetChart') {
+    const { chart, label } = chartLabel(node);
+    if (!chart) return `[${label}]\n`;
+    const lines = chart.categories.map(
+      (c, i) =>
+        `${c}: ${chart.series.map((s) => `${s.name} ${s.values[i] ?? 'blank'}`).join(', ')}`,
+    );
+    return `[${label}]\n${lines.join('\n')}\n`;
+  }
   const inner = (node.content ?? []).map(nodeToText).join('');
   return BLOCK_TYPES.has(node.type) ? `${inner.trimEnd()}\n` : inner;
 }

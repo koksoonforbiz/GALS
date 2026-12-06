@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import type { EditorState } from '@tiptap/pm/state';
-import { EditorContent, Mark, useEditor } from '@tiptap/react';
+import { EditorContent, Mark, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
 import CollaborationCaret from '@tiptap/extension-collaboration-caret';
@@ -18,6 +18,17 @@ import { counts, formattingExtensions, pageGeometry } from './docFormatting';
 import { setPageGeometry } from './docPages';
 import DocToolbar from './DocToolbar';
 import { uploadAttachment } from './chatModel';
+import { readClip } from './chartClipboard';
+import {
+  SIZES,
+  SNAPSHOT_ORIGIN,
+  SheetChartNode,
+  sameChart,
+  snapshots,
+  writeSnapshot,
+  type ChartContext,
+  type ChartNodeAttrs,
+} from './linkedChart';
 
 /** COLLAB_DOC_VIEWPORT cadence while reading (DESIGN.md section 7). */
 const VIEWPORT_MS = 5_000;
@@ -112,6 +123,11 @@ export interface DocEditorApi {
     meId: string,
     onAddSource: (pasteId: string) => void,
   ) => void;
+  /**
+   * Bring the saved copies of linked spreadsheet charts up to date (before
+   * the document is submitted). Resolves with how many were updated.
+   */
+  refreshLinkedCharts: () => Promise<number>;
 }
 
 export interface PastePayload {
@@ -139,6 +155,8 @@ export interface DocEditorProps {
   members?: Array<{ id: string; name: string }>;
   /** Document title (print, download). */
   title?: string;
+  /** "Open spreadsheet" on a linked chart. */
+  onOpenSheet?: (sheetDocId: string, chartId: string) => void;
 }
 
 function wsUrl(): string {
@@ -203,6 +221,7 @@ function DocEditorLive({
   onReady,
   onCommentRequest,
   onPaste,
+  onOpenSheet,
   title = 'Document',
 }: DocEditorProps & { conn: Conn }) {
   const { ydoc, provider, pud } = conn;
@@ -232,12 +251,72 @@ function DocEditorLive({
       endRel: anchorAt(state, to, 'left'),
     });
   };
+  // Linked spreadsheet charts (linkedChart.ts): what their views need.
+  const editorRef = useRef<Editor | null>(null);
+  const chartCtx = useRef<ChartContext>({
+    ydoc,
+    canEdit: () => false,
+    me,
+    groupId,
+  }).current;
+  chartCtx.ydoc = ydoc;
+  chartCtx.me = me;
+  chartCtx.groupId = groupId;
+  chartCtx.canEdit = () => !!editorRef.current?.isEditable && !editorRef.current.isDestroyed;
+  chartCtx.openSheet = onOpenSheet;
+  chartCtx.changed = (change, a) =>
+    track('COLLAB_DOC_CHART_CHANGED', {
+      courseId,
+      metadata: {
+        documentId,
+        groupId,
+        projectId,
+        sheetDocumentId: a.sheetDocId,
+        chartId: a.chartId,
+        change,
+        linked: a.linked,
+      },
+    });
+
   const editor = useEditor(
     {
       editable: access === 'write',
       editorProps: {
         handlePaste: (view, event) => {
           const data = event.clipboardData;
+          // A chart copied from a group spreadsheet: pasted as a linked chart.
+          const clip = readClip(data);
+          if (clip) {
+            if (!view.editable) return true;
+            const type = view.state.schema.nodes.sheetChart;
+            if (!type) return false;
+            const linkId = crypto.randomUUID();
+            const near = (Object.values(SIZES) as number[]).reduce((a, b) =>
+              Math.abs(b - clip.w) < Math.abs(a - clip.w) ? b : a,
+            );
+            const attrs: ChartNodeAttrs = {
+              linkId,
+              sheetDocId: clip.sheetDocId,
+              chartId: clip.chartId,
+              groupId: clip.groupId,
+              // Another group's spreadsheet cannot be opened here: kept as it is.
+              linked: clip.groupId === chartCtx.groupId,
+              width: near,
+              ratio: Math.min(1.2, Math.max(0.3, clip.h / Math.max(1, clip.w))),
+              title: clip.look.title || 'Chart',
+            };
+            writeSnapshot(ydoc, linkId, {
+              look: clip.look,
+              data: clip.data,
+              sheetTitle: clip.sheetTitle,
+              at: Date.now(),
+              by: chartCtx.me.id,
+            });
+            view.dispatch(view.state.tr.replaceSelectionWith(type.create(attrs)).scrollIntoView());
+            chartCtx.changed?.('pasted', attrs);
+            pending.current = null;
+            return true;
+          }
           const text = data?.getData('text/plain') ?? '';
           pending.current = null;
           if (data && text.trim().length >= 20 && view.editable) {
@@ -265,6 +344,7 @@ function DocEditorLive({
         ...formattingExtensions(),
         YChange,
         CollabImage,
+        SheetChartNode.configure({ ctx: chartCtx }),
         CommentHighlights,
         AiSource,
         PasteChips,
@@ -278,6 +358,7 @@ function DocEditorLive({
     },
     [ydoc],
   );
+  editorRef.current = editor;
 
   // Connection status, presence and the read-only fallback.
   const pausedTimer = useRef<number | null>(null);
@@ -342,7 +423,8 @@ function DocEditorLive({
     let win = emptyWindow();
     const own = new Set<number>([ydoc.clientID]);
     const onTr = (tr: Y.Transaction) => {
-      if (tr.local && tr.origin !== 'server-fallback') addTransaction(win, tr, own);
+      if (tr.local && tr.origin !== 'server-fallback' && tr.origin !== SNAPSHOT_ORIGIN)
+        addTransaction(win, tr, own);
     };
     ydoc.on('afterTransaction', onTr);
     const timer = window.setInterval(() => {
@@ -468,6 +550,30 @@ function DocEditorLive({
         if (editor.isDestroyed) return;
         editor.view.dispatch(editor.state.tr.setMeta(pastesKey, { pastes, meId, onAddSource }));
       },
+      refreshLinkedCharts: async () => {
+        const { currentState } = await import('./linkedSheets');
+        if (editor.isDestroyed || !editor.isEditable) return 0;
+        const map = snapshots(ydoc);
+        let n = 0;
+        editor.state.doc.descendants((node) => {
+          if (node.type.name !== 'sheetChart') return true;
+          const a = node.attrs as ChartNodeAttrs;
+          const live = a.linked ? currentState(a.sheetDocId, a.chartId) : undefined;
+          const snap = map.get(a.linkId);
+          if (live?.status === 'live' && !sameChart(snap, live.look, live.data)) {
+            writeSnapshot(ydoc, a.linkId, {
+              look: live.look,
+              data: live.data,
+              sheetTitle: snap?.sheetTitle ?? '',
+              at: Date.now(),
+              by: me.id,
+            });
+            n++;
+          }
+          return false;
+        });
+        return n;
+      },
       insertImage: (attachmentId, alt) => {
         if (!editor.isEditable) return false;
         return editor
@@ -478,7 +584,7 @@ function DocEditorLive({
       },
     });
     return () => onReady(null);
-  }, [editor, onReady, documentId]);
+  }, [editor, onReady, documentId, ydoc, me.id]);
 
   // Pages (A4 proportions) as wide as the panel allows, up to a real A4 width.
   const lastWidth = useRef(0);

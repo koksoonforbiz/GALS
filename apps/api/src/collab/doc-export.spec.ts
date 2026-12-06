@@ -1,6 +1,6 @@
 /** Submission export: Yjs document to ProseMirror JSON and safe HTML; CSV preview parser. */
 import * as Y from 'yjs';
-import { fragmentToJson, nodeToHtml, submissionHtml } from './doc-export';
+import { fragmentToJson, nodeToHtml, nodeToText, submissionHtml } from './doc-export';
 import { parseCsv } from './collab-preview.service';
 
 function sampleDoc(): Y.Doc {
@@ -116,6 +116,45 @@ describe('submission export', () => {
     expect(file).toContain('<title>Report &lt;1&gt; - Final</title>');
     expect(file).toContain('Submitted by Ana on 2026-12-03T10:00:00.000Z');
     expect(file).not.toMatch(/<script/i);
+  });
+
+  it('a linked spreadsheet chart exports from its saved copy: caption and data table, escaped and capped', () => {
+    const doc = new Y.Doc();
+    const frag = doc.getXmlFragment('default');
+    const chart = new Y.XmlElement('sheetChart');
+    chart.setAttribute('linkId', 'L1');
+    chart.setAttribute('title', 'Fallback');
+    // A forged chart attribute in the node itself is ignored.
+    chart.setAttribute('chart', { title: '<script>' } as unknown as string);
+    const orphan = new Y.XmlElement('sheetChart');
+    orphan.setAttribute('linkId', 'missing');
+    orphan.setAttribute('title', 'Old chart');
+    frag.insert(0, [chart, orphan]);
+    doc.getMap('chartSnapshots').set('L1', {
+      look: { title: 'Revenue <b>', type: 'column' },
+      data: {
+        categories: ['Q1', 'Q2'],
+        series: [
+          { name: 'Revenue', values: [120, 'x'] },
+          ...Array.from({ length: 12 }, (_, i) => ({ name: `S${i}`, values: [i, i] })),
+        ],
+      },
+      sheetTitle: 'Budget',
+    });
+    const json = fragmentToJson(frag);
+    const html = nodeToHtml(json);
+    expect(html).toContain(
+      '<figure class="chart"><figcaption>Column chart: Revenue &lt;b&gt; from the spreadsheet &quot;Budget&quot;</figcaption>',
+    );
+    expect(html).toContain('<tr><th>Q1</th><td>120</td>');
+    expect(html).toContain('<tr><th>Q2</th><td></td>');
+    expect(html).not.toContain('<script>');
+    expect((html.match(/<th>S\d+<\/th>/g) ?? []).length).toBe(7);
+    expect(html).toContain('<p class="chart">[Chart: Old chart]</p>');
+    const text = nodeToText(json);
+    expect(text).toContain('[Column chart: Revenue <b> from the spreadsheet "Budget"]');
+    expect(text).toContain('Q1: Revenue 120, S0 0');
+    expect(text).toContain('Q2: Revenue blank');
   });
 
   it('an empty document exports cleanly', () => {

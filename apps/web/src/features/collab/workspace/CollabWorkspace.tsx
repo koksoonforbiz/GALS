@@ -119,6 +119,7 @@ export default function CollabWorkspace({
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [subs, setSubs] = useState<Submission[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const [focusChart, setFocusChart] = useState<{ docId: string; chartId: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState('');
   const [newKind, setNewKind] = useState('proposal');
@@ -365,8 +366,25 @@ export default function CollabWorkspace({
     setActive(doc.id);
   };
 
+  /** "Open spreadsheet" on a linked chart in a document. */
+  const openSheetChart = useCallback(
+    (sheetDocId: string, chartId: string) => {
+      if (!docs.some((d) => d.id === sheetDocId)) {
+        setNotice('That spreadsheet is no longer in this project.');
+        return;
+      }
+      setFocusChart({ docId: sheetDocId, chartId });
+      setActive(sheetDocId);
+    },
+    [docs],
+  );
+
   const submit = async (milestoneId: string) => {
     if (!submitDoc) return;
+    // Linked charts in the submitted document are brought up to date first.
+    if (editorApi?.documentId === submitDoc) {
+      await editorApi.refreshLinkedCharts().catch(() => 0);
+    }
     const s = await api.post<{ id: string; milestoneId: string; documentId: string }>(
       `/collab/groups/${groupId}/submissions`,
       {
@@ -749,6 +767,8 @@ export default function CollabWorkspace({
                   title={docs.find((d) => d.id === active)?.title ?? 'Spreadsheet'}
                   importTable={importFor?.docId === active ? importFor.table : null}
                   onImported={() => setImportFor(null)}
+                  focusChart={focusChart?.docId === active ? focusChart.chartId : null}
+                  onFocused={() => setFocusChart(null)}
                 />
               </Suspense>
             ) : active ? (
@@ -765,6 +785,7 @@ export default function CollabWorkspace({
                 onReady={onEditorReady}
                 onCommentRequest={onCommentRequest}
                 onPaste={onPaste}
+                onOpenSheet={openSheetChart}
               />
             ) : (
               <p className="p-6 text-sm text-gray-500">

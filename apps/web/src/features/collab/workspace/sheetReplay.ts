@@ -81,7 +81,48 @@ function rowCol(
   }
 }
 
-export function applyEntries(base: Sheet[], batches: Op[][]): Sheet[] {
+/** One item of a spreadsheet's shared list (Yjs array `sheetOps`). */
+export interface Entry {
+  id: string;
+  /** Author (user id) and display name. */
+  u: string;
+  n: string;
+  t: number;
+  kind: 'init' | 'ops';
+  ops?: Op[];
+  sheets?: Sheet[];
+  /** A part of an imported dataset (shared in parts; not typed by the member). */
+  imp?: true;
+}
+/** A compacted state (Yjs map `sheetSnap`, key `latest`) covering the first `count` entries. */
+export interface Snapshot {
+  count: number;
+  lastId: string;
+  sheets: Sheet[];
+}
+
+/** Starting point (snapshot or the first init entry) and the batches after it, in the shared order. */
+export function startingPoint(
+  all: Entry[],
+  snap: Snapshot | undefined,
+): { sheets: Sheet[]; replay: Entry[] } | null {
+  if (snap && snap.count <= all.length && all[snap.count - 1]?.id === snap.lastId) {
+    return { sheets: snap.sheets, replay: all.slice(snap.count).filter((e) => e.kind === 'ops') };
+  }
+  const first = all.findIndex((e) => e.kind === 'init');
+  if (first < 0) return null;
+  return {
+    sheets: all[first]!.sheets ?? [],
+    replay: all.slice(first + 1).filter((e) => e.kind === 'ops'),
+  };
+}
+
+/**
+ * Applies batches to sheets. With `matrix`, cells come back as `data` (rows of
+ * cells, fast to read cell by cell) instead of a cell list, and the result can
+ * be passed back in to apply later batches.
+ */
+export function applyEntries(base: Sheet[], batches: Op[][], matrix = false): Sheet[] {
   let sheets: Working[] = base.map((s) => ({
     ...clone(s),
     data: toMatrix(s),
@@ -114,6 +155,7 @@ export function applyEntries(base: Sheet[], batches: Op[][]): Sheet[] {
       }
     }
   }
+  if (matrix) return sheets.map((s) => ({ ...s, calcChain: undefined }));
   return sheets.map(({ data, ...rest }) => {
     const celldata: NonNullable<Sheet['celldata']> = [];
     data.forEach((row, r) => row?.forEach((v, c) => v && celldata.push({ r, c, v })));

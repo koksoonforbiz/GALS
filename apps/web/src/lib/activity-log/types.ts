@@ -161,7 +161,8 @@ export type ActivityAction =
   | 'COLLAB_MEETING_LOG_ANSWERED'
   | 'COLLAB_PEER_RATING_SUBMITTED'
   | 'COLLAB_REFLECTION_SUBMITTED'
-  | 'COLLAB_SHEET_CHART_CHANGED';
+  | 'COLLAB_SHEET_CHART_CHANGED'
+  | 'COLLAB_DOC_CHART_CHANGED';
 
 export interface ActivityEvent {
   action: ActivityAction;

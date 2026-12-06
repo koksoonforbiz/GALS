@@ -396,6 +396,7 @@ enum ActivityAction {
   COLLAB_PEER_RATING_SUBMITTED
   COLLAB_REFLECTION_SUBMITTED
   COLLAB_SHEET_CHART_CHANGED
+  COLLAB_DOC_CHART_CHANGED
 }
 
 // ─── Models ──────────────────────────────────────────────

@@ -4,16 +4,41 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
+  type ClipboardEvent,
   type KeyboardEvent,
 } from 'react';
 import { Workbook, type WorkbookInstance } from '@fortune-sheet/react';
 import type { Op, Sheet } from '@fortune-sheet/core';
 import '@fortune-sheet/react/dist/index.css';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { applyEntries, splitSheet } from './sheetReplay';
-import { ChartDialog, ChartsPanel } from './SheetChartsPanel';
-import { guessOptions, usedRange, type ChartSpec } from './sheetChartData';
+import { applyEntries, splitSheet, startingPoint, type Entry, type Snapshot } from './sheetReplay';
+import { SheetChartLayer, type PlacedChart } from './SheetChartLayer';
+import { SyncRoot } from './syncRoot';
+import {
+  ChartDesignBar,
+  ChartGallery,
+  Menu,
+  SelectDataDialog,
+  type DesignAction,
+} from './sheetChartUi';
+import type { ChartText } from './SheetChart';
+import {
+  chartData,
+  currentRegion,
+  defaultPos,
+  downloadChartPng,
+  geometry,
+  guessOptions,
+  insertedLook,
+  recommended,
+  usedRange,
+  withType,
+  type ChartLook,
+  type ChartPos,
+  type ChartSpec,
+  type GalleryItem,
+} from './sheetChartData';
+import { copyChart, fillCopyEvent, makeClip, pngDataUrl, svgDataUrl } from './chartClipboard';
 import { shrinkImage } from './sheetImages';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
@@ -35,7 +60,10 @@ import { useActivityLog } from '../../../lib/activity-log';
  * rebuilt from the snapshot and the list, so everyone ends with the same sheet.
  *
  * Charts (6 December 2026) are records in the shared map `sheetCharts`, drawn
- * from the live cells (sheetChartData.ts). No single change may exceed the
+ * from the live cells (sheetChartData.ts). Since 7 December they work like
+ * Excel's: they sit on the sheet (SheetChartLayer.tsx), are inserted from a
+ * gallery, styled from a Chart Design bar, and copied into documents as
+ * linked charts (chartClipboard.ts). No single change may exceed the
  * collab service's 256 KB limit: pictures are made smaller first
  * (sheetImages.ts), a large dataset is shared in parts (splitSheet), and a
  * change that is still too large is undone with a message instead of sent.
@@ -45,24 +73,6 @@ export interface ImportTable {
   columns: string[];
   rows: string[][];
 }
-interface Entry {
-  id: string;
-  /** Author (user id) and display name. */
-  u: string;
-  n: string;
-  t: number;
-  kind: 'init' | 'ops';
-  ops?: Op[];
-  sheets?: Sheet[];
-  /** A part of an imported dataset (shared in parts; not typed by the member). */
-  imp?: true;
-}
-interface Snapshot {
-  count: number;
-  lastId: string;
-  sheets: Sheet[];
-}
-
 const SNAPSHOT_EVERY = 300;
 /** Largest change batch sent as one update (the collab service refuses updates over 256 KB). */
 const MAX_BATCH_CHARS = 200_000;
@@ -284,6 +294,8 @@ export default function SheetEditor({
   title,
   importTable,
   onImported,
+  focusChart,
+  onFocused,
 }: {
   documentId: string;
   groupId: string;
@@ -291,6 +303,9 @@ export default function SheetEditor({
   access: 'write' | 'read';
   me: { id: string; name: string };
   title: string;
+  /** A chart to select once the sheet is open ("Open spreadsheet" on a linked chart). */
+  focusChart?: string | null;
+  onFocused?: () => void;
   /** A dataset to start this (new, empty) spreadsheet with. */
   importTable?: ImportTable | null;
   onImported?: () => void;
@@ -309,9 +324,28 @@ export default function SheetEditor({
   const cellOpsInWindow = useRef(0);
   const formulaCells = useRef(new Set<string>());
   const [charts, setCharts] = useState<ChartSpec[]>([]);
-  const [panelOpen, setPanelOpen] = useState(false);
-  const panelShownOnce = useRef(false);
-  const [draft, setDraft] = useState<{ spec: ChartSpec; isNew: boolean } | null>(null);
+  const [sheetId, setSheetId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [gallery, setGallery] = useState<
+    | {
+        mode: 'insert';
+        sheetId: string;
+        base: Pick<ChartSpec, 'range' | 'headerRow' | 'labelCol' | 'seriesIn'>;
+        recommendedKey: string;
+      }
+    | { mode: 'change'; chartId: string }
+    | null
+  >(null);
+  const [selectDataFor, setSelectDataFor] = useState<string | null>(null);
+  const [tableFor, setTableFor] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ id: string; part: ChartText; value: string } | null>(
+    null,
+  );
+  const [undo, setUndo] = useState<ChartSpec | null>(null);
+  const [cellArea, setCellArea] = useState<HTMLElement | null>(null);
+  const gridBox = useRef<HTMLDivElement>(null);
+  const svgs = useRef(new Map<string, SVGSVGElement>());
+  const pngs = useRef(new Map<string, { key: string; url: string }>());
   const [notice, setNotice] = useState<string | null>(null);
   // Bumped (at most every 120 ms) when cells change, so open charts redraw.
   const [tick, setTick] = useState(0);
@@ -352,18 +386,11 @@ export default function SheetEditor({
   const snapMap = conn?.ydoc.getMap<Snapshot>('sheetSnap');
   const chartMap = conn?.ydoc.getMap<ChartSpec>('sheetCharts');
 
-  // Charts: every member's list follows the shared map. The panel opens by
-  // itself the first time the spreadsheet is seen with charts.
+  // Charts: every member's list follows the shared map.
   useEffect(() => {
     if (!chartMap) return;
-    const read = () => {
-      const all = Array.from(chartMap.values()).sort((a, b) => a.created - b.created);
-      setCharts(all);
-      if (all.length && !panelShownOnce.current) {
-        panelShownOnce.current = true;
-        setPanelOpen(true);
-      }
-    };
+    const read = () =>
+      setCharts(Array.from(chartMap.values()).sort((a, b) => a.created - b.created));
     read();
     chartMap.observe(read);
     return () => chartMap.unobserve(read);
@@ -372,17 +399,8 @@ export default function SheetEditor({
   /** Starting point (snapshot or the first init entry) and the batches after it, in the shared order. */
   const plan = useCallback((): { sheets: Sheet[]; replay: Entry[] } | null => {
     if (!list) return null;
-    const all = list.toArray();
-    const snap = snapMap?.get('latest');
-    if (snap && snap.count <= all.length && all[snap.count - 1]?.id === snap.lastId) {
-      return { sheets: snap.sheets, replay: all.slice(snap.count).filter((e) => e.kind === 'ops') };
-    }
-    const first = all.findIndex((e) => e.kind === 'init');
-    if (first < 0) return null;
-    return {
-      sheets: all[first]!.sheets ?? emptySheets(),
-      replay: all.slice(first + 1).filter((e) => e.kind === 'ops'),
-    };
+    const p = startingPoint(list.toArray(), snapMap?.get('latest'));
+    return p && { ...p, sheets: p.sheets.length ? p.sheets : emptySheets() };
   }, [list, snapMap]);
 
   const rebuild = useCallback(() => {
@@ -552,7 +570,7 @@ export default function SheetEditor({
       }
       readyRef.current = true;
       setReady(true);
-      bumpData();
+      bumpData(); // the charts read the loaded grid
     };
     frame = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(frame);
@@ -652,45 +670,82 @@ export default function SheetEditor({
   );
 
   const liveSheets = useMemo(
-    () => (ready && (panelOpen || draft) ? (wb.current?.getAllSheets() ?? []) : []),
+    () => (ready ? (wb.current?.getAllSheets() ?? []) : []),
     // tick: cells changed; base: the grid was rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tick, ready, panelOpen, draft, base],
+    [tick, ready, base],
   );
 
-  /** Insert chart: the selected cells, or the whole filled area when one cell is selected. */
-  const insertChart = () => {
+  // The sheet on screen (charts are drawn on their own sheet only) and the
+  // grid's cell area, where the charts are placed.
+  useEffect(() => {
+    if (!ready) {
+      setCellArea(null);
+      return;
+    }
+    setSheetId(shownSheetId());
+  }, [ready, base]);
+  // The grid redraws its cell area at times (switching sheets, for one): the
+  // charts follow the element that is on the page now.
+  useEffect(() => {
+    const now = ready
+      ? (gridBox.current?.querySelector<HTMLElement>('.fortune-cell-area') ?? null)
+      : null;
+    if (now !== cellArea) setCellArea(now);
+  });
+  /** The sheet on screen. FortuneSheet's getSheet throws until its first sheet is active. */
+  function shownSheetId(): string | null {
     const w = wb.current;
-    if (!w || !ready) return;
-    const all = w.getAllSheets();
-    const current = all.find((s) => s.id === w.getSheet().id) ?? all[0];
-    if (!current?.id) return;
-    const sel = w.getSelection()?.[0];
-    const single = !sel || (sel.row[0] === sel.row[1] && sel.column[0] === sel.column[1]);
-    const range =
-      (single ? usedRange(current) : null) ??
-      (sel
-        ? { r0: sel.row[0]!, r1: sel.row[1]!, c0: sel.column[0]!, c1: sel.column[1]! }
-        : { r0: 0, c0: 0, r1: 9, c1: 1 });
-    const now = Date.now();
-    setDraft({
-      isNew: true,
-      spec: {
-        id: crypto.randomUUID(),
-        sheetId: current.id,
-        type: 'column',
-        range,
-        title: '',
-        ...guessOptions(current, range),
-        u: me.id,
-        n: me.name,
-        t: now,
-        created: now,
+    if (!w) return null;
+    try {
+      return w.getSheet().id ?? null;
+    } catch {
+      const all = w.getAllSheets();
+      return (all.find((s) => s.status === 1) ?? all[0])?.id ?? null;
+    }
+  }
+  const sheetIdRef = useRef(setSheetId);
+  const chartsRef = useRef(charts);
+  chartsRef.current = charts;
+  const hooks = useMemo(
+    () => ({
+      afterActivateSheet: (id: string) => {
+        sheetIdRef.current(id);
+        // A chart stays selected only on its own sheet (the grid also reports
+        // its first sheet as it loads, after a chart was asked for).
+        setSelectedId((cur) =>
+          cur && chartsRef.current.find((c) => c.id === cur)?.sheetId === id ? cur : null,
+        );
       },
-    });
-  };
+    }),
+    [],
+  );
 
-  const trackChart = (spec: ChartSpec, change: 'added' | 'edited' | 'deleted') =>
+  // The sheet on screen; until the grid reports it, its active (or first) sheet.
+  const sheet =
+    liveSheets.find((s) => s.id === sheetId) ??
+    liveSheets.find((s) => s.status === 1) ??
+    liveSheets[0] ??
+    null;
+  const zoom = (sheet as (Sheet & { zoomRatio?: number }) | null)?.zoomRatio ?? 1;
+  const geo = useMemo(() => (sheet ? geometry(sheet) : null), [sheet, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const placed: PlacedChart[] = useMemo(() => {
+    if (!sheet || !geo) return [];
+    let unplaced = 0;
+    return charts
+      .filter((c) => c.sheetId === sheet.id)
+      .map((spec) => ({
+        spec,
+        data: chartData(sheet, spec),
+        pos: spec.pos ?? defaultPos(spec, geo, unplaced++),
+      }));
+  }, [charts, sheet, geo, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selected = placed.find((c) => c.spec.id === selectedId) ?? null;
+
+  const trackChart = (
+    spec: ChartSpec,
+    change: 'added' | 'edited' | 'deleted' | 'moved' | 'resized' | 'copied' | 'restored',
+  ) =>
     track('COLLAB_SHEET_CHART_CHANGED', {
       courseId,
       metadata: {
@@ -703,37 +758,311 @@ export default function SheetEditor({
       },
     });
 
-  const saveChart = (spec: ChartSpec) => {
+  const saveChart = (
+    spec: ChartSpec,
+    change: 'added' | 'edited' | 'moved' | 'resized' | 'restored' = 'edited',
+  ) => {
     if (!chartMap || access !== 'write') return;
-    const isNew = !chartMap.has(spec.id);
     chartMap.set(spec.id, { ...spec, u: me.id, n: me.name, t: Date.now() });
-    trackChart(spec, isNew ? 'added' : 'edited');
-    setDraft(null);
-    setPanelOpen(true);
+    trackChart(spec, change);
+  };
+  const patchChart = (
+    id: string,
+    patch: Partial<ChartSpec>,
+    change?: 'edited' | 'moved' | 'resized',
+  ) => {
+    const spec = chartMap?.get(id);
+    if (!spec) return;
+    const pos = placed.find((c) => c.spec.id === id)?.pos;
+    saveChart({ ...spec, pos: spec.pos ?? pos, ...patch }, change);
   };
 
-  const deleteChart = (spec: ChartSpec) => {
-    if (!chartMap || access !== 'write') return;
-    if (
-      !window.confirm(`Delete the chart "${spec.title || 'Untitled'}" for everyone in your group?`)
-    )
+  /**
+   * Insert chart, as in Excel: the selected cells, or (one cell selected) the
+   * block of filled cells around it. The gallery opens on the recommended type.
+   */
+  const insertChart = () => {
+    const w = wb.current;
+    if (!w || !ready) return;
+    const all = w.getAllSheets();
+    const current = all.find((s) => s.id === shownSheetId()) ?? all[0];
+    if (!current?.id) return;
+    const sel = w.getSelection()?.[0];
+    const single = !sel || (sel.row[0] === sel.row[1] && sel.column[0] === sel.column[1]);
+    const range = single
+      ? ((sel ? currentRegion(current, sel.row[0]!, sel.column[0]!) : null) ?? usedRange(current))
+      : { r0: sel.row[0]!, r1: sel.row[1]!, c0: sel.column[0]!, c1: sel.column[1]! };
+    if (!range) {
+      setNotice(
+        'Select the cells with your data first (for example a column of labels and a column of numbers).',
+      );
       return;
-    chartMap.delete(spec.id);
-    trackChart(spec, 'deleted');
+    }
+    const opts = guessOptions(current, range);
+    const data = chartData(current, { type: 'column', range, ...opts });
+    if (!data.series.length || !data.categories.length) {
+      setNotice('The selected cells have no numbers to chart. Select a table with numbers in it.');
+      return;
+    }
+    setGallery({
+      mode: 'insert',
+      sheetId: current.id,
+      base: { range, ...opts },
+      recommendedKey: recommended(current, range, opts).key,
+    });
   };
 
-  // The grid measures its box on window resize: tell it when the panel opens or closes.
+  /**
+   * A new chart goes beside its data if it fits on screen, else below it, and
+   * is kept inside the visible part of the sheet (Excel puts it in view too).
+   */
+  const placeNew = (range: ChartSpec['range'], src: Sheet): ChartPos => {
+    const g = geometry(src);
+    const beside = defaultPos({ range }, g);
+    const area = cellArea;
+    if (!area) return beside;
+    const left = area.scrollLeft / zoom;
+    const top = area.scrollTop / zoom;
+    const right = left + area.clientWidth / zoom - 16;
+    const bottom = top + area.clientHeight / zoom - 16;
+    const below = { ...beside, x: g.colLeft(range.c0), y: g.rowTop(range.r1 + 1) + 16 };
+    const want = beside.x + beside.w <= right || below.y + below.h > bottom ? beside : below;
+    const x = Math.max(left + 16, Math.min(want.x, right - want.w));
+    const y = Math.max(top + 16, Math.min(want.y, bottom - want.h));
+    return { ...want, x: Math.round(x), y: Math.round(y) };
+  };
+
+  const pickFromGallery = (item: GalleryItem) => {
+    const g = gallery;
+    setGallery(null);
+    if (!g || access !== 'write') return;
+    if (g.mode === 'change') {
+      const spec = chartMap?.get(g.chartId);
+      if (spec) patchChart(spec.id, withType(spec, item) as Partial<ChartSpec>);
+      return;
+    }
+    const src = liveSheets.find((s) => s.id === g.sheetId);
+    if (!src) return;
+    const data = chartData(src, { ...g.base, type: item.look.type });
+    const now = Date.now();
+    const spec: ChartSpec = {
+      id: crypto.randomUUID(),
+      sheetId: g.sheetId,
+      ...g.base,
+      ...insertedLook(item, data),
+      pos: placeNew(g.base.range, src),
+      u: me.id,
+      n: me.name,
+      t: now,
+      created: now,
+    };
+    saveChart(spec, 'added');
+    setSelectedId(spec.id);
+  };
+
+  const deleteChart = (id: string) => {
+    const spec = chartMap?.get(id);
+    if (!spec || !chartMap || access !== 'write') return;
+    chartMap.delete(id);
+    trackChart(spec, 'deleted');
+    setSelectedId(null);
+    setTableFor(null);
+    setUndo(spec);
+    setNotice(`Chart "${spec.title || 'Untitled'}" deleted.`);
+  };
   useEffect(() => {
-    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+    if (!undo) return;
+    const t = window.setTimeout(() => setUndo(null), 15_000);
     return () => window.clearTimeout(t);
-  }, [panelOpen]);
+  }, [undo]);
+
+  // The selected chart's picture is made ahead of time, so Ctrl+C can copy it at once.
+  const pngKey = selected
+    ? JSON.stringify([selected.data, selected.spec, selected.pos.w, selected.pos.h])
+    : '';
+  useEffect(() => {
+    if (!selected) return;
+    const id = selected.spec.id;
+    const t = window.setTimeout(() => {
+      const svg = svgs.current.get(id);
+      if (!svg) return;
+      void pngDataUrl(svg).then((url) => {
+        if (url) pngs.current.set(id, { key: pngKey, url });
+      });
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [pngKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const clipFor = (c: PlacedChart) =>
+    makeClip({
+      groupId,
+      sheetDocId: documentId,
+      chartId: c.spec.id,
+      sheetTitle: title,
+      look: c.spec,
+      data: c.data,
+      w: c.pos.w,
+      h: c.pos.h,
+    });
+  const pictureOf = (c: PlacedChart): string | null => {
+    const cached = pngs.current.get(c.spec.id);
+    const key = JSON.stringify([c.data, c.spec, c.pos.w, c.pos.h]);
+    if (cached?.key === key) return cached.url;
+    const svg = svgs.current.get(c.spec.id);
+    return svg ? svgDataUrl(svg) : null;
+  };
+  const copied = (c: PlacedChart) => {
+    trackChart(c.spec, 'copied');
+    setNotice(
+      'Chart copied. Open a document and press Ctrl+V to paste it. It stays linked to this table and updates when the numbers change.',
+    );
+  };
+  const copyFromButton = async (c: PlacedChart) => {
+    const svg = svgs.current.get(c.spec.id);
+    const url = pictureOf(c)?.startsWith('data:image/png')
+      ? pictureOf(c)!
+      : ((svg && (await pngDataUrl(svg))) ?? pictureOf(c));
+    if (!url) return;
+    if (await copyChart(clipFor(c), url)) copied(c);
+    else setNotice('Your browser did not allow copying. Try Ctrl+C with the chart selected.');
+  };
+  const onChartCopy = (id: string, e: ClipboardEvent) => {
+    const c = placed.find((x) => x.spec.id === id);
+    const url = c && pictureOf(c);
+    if (!c || !url) return;
+    e.stopPropagation();
+    if (fillCopyEvent(e.nativeEvent, clipFor(c), url)) copied(c);
+  };
+
+  const onChartKey = (id: string, e: KeyboardEvent) => {
+    if (editing) return;
+    if ((e.key === 'Delete' || e.key === 'Backspace') && access === 'write') {
+      e.preventDefault();
+      deleteChart(id);
+    } else if (e.key === 'Escape') {
+      setSelectedId(null);
+      setTableFor(null);
+    }
+  };
+
+  const design = (a: DesignAction) => {
+    if (!selected) return;
+    const spec = selected.spec;
+    switch (a) {
+      case 'type':
+        setGallery({ mode: 'change', chartId: spec.id });
+        break;
+      case 'switch':
+        patchChart(spec.id, {
+          seriesIn: spec.seriesIn === 'columns' ? 'rows' : 'columns',
+          headerRow: spec.labelCol,
+          labelCol: spec.headerRow,
+        });
+        break;
+      case 'data':
+        setSelectDataFor(spec.id);
+        break;
+      case 'copy':
+        void copyFromButton(selected);
+        break;
+      case 'png': {
+        const svg = svgs.current.get(spec.id);
+        if (svg) void downloadChartPng(svg, spec.title || 'chart');
+        break;
+      }
+      case 'table':
+        setTableFor((t) => (t === spec.id ? null : spec.id));
+        break;
+      case 'delete':
+        deleteChart(spec.id);
+        break;
+      case 'deselect':
+        setSelectedId(null);
+        setTableFor(null);
+        break;
+    }
+  };
+
+  const startTextEdit = (id: string, part: ChartText) => {
+    const spec = chartMap?.get(id);
+    if (!spec || access !== 'write') return;
+    const value =
+      part === 'title' ? spec.title || 'Chart Title' : (spec[part] ?? '') || 'Axis Title';
+    setEditing({ id, part, value });
+  };
+  const finishTextEdit = (value: string | null) => {
+    const e = editing;
+    setEditing(null);
+    if (!e || value === null) return;
+    const text = value.trim();
+    if (e.part === 'title') patchChart(e.id, { title: text || 'Chart Title', showTitle: true });
+    else patchChart(e.id, { [e.part]: text || 'Axis Title' } as Partial<ChartLook>);
+  };
+
+  // A click on the grid away from the charts deselects them (as in Excel).
+  useEffect(() => {
+    const box = gridBox.current;
+    if (!box || !selectedId) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest?.('[data-chart-object]')) {
+        setSelectedId(null);
+        setTableFor(null);
+        setEditing(null);
+      }
+    };
+    box.addEventListener('mousedown', away, true);
+    return () => box.removeEventListener('mousedown', away, true);
+  }, [selectedId]);
+
+  /** Charts list: select one and bring it into view (on its own sheet). */
+  const goToChart = (spec: ChartSpec) => {
+    const w = wb.current;
+    if (!w) return;
+    if (spec.sheetId !== shownSheetId()) {
+      w.activateSheet({ id: spec.sheetId });
+      setSheetId(spec.sheetId);
+    }
+    window.setTimeout(() => {
+      const c = placedRef.current.find((x) => x.spec.id === spec.id);
+      if (c)
+        w.scroll({
+          scrollLeft: Math.max(0, c.pos.x * zoom - 40),
+          scrollTop: Math.max(0, c.pos.y * zoom - 40),
+        });
+      setSelectedId(spec.id);
+    }, 50);
+  };
+  const placedRef = useRef(placed);
+  placedRef.current = placed;
+
+  // Arriving from a linked chart in a document: its chart is selected. The
+  // grid may still be rebuilding as the sheet opens, so this waits for it.
+  useEffect(() => {
+    if (!focusChart || !ready) return;
+    let frame = 0;
+    let tries = 0;
+    const go = () => {
+      if (!wb.current && tries++ < 300) {
+        frame = window.requestAnimationFrame(go);
+        return;
+      }
+      const spec = charts.find((c) => c.id === focusChart);
+      if (spec) goToChart(spec);
+      else setNotice('That chart is no longer in this spreadsheet.');
+      onFocused?.();
+    };
+    go();
+    return () => window.cancelAnimationFrame(frame);
+    // Once per request, when the sheet and its charts are ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusChart, ready, charts.length > 0, base]);
 
   /**
    * Pictures from the toolbar's file picker are made smaller before the grid
    * reads them: the event is held back, the smaller file put in the picker,
    * and the event sent again.
    */
-  const onPictureChosen = (e: ChangeEvent<HTMLDivElement>) => {
+  const onPictureChosen = (e: Event) => {
     const input = e.target as unknown as HTMLInputElement;
     if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.dataset.galsShrunk)
       return;
@@ -754,6 +1083,18 @@ export default function SheetEditor({
       delete input.dataset.galsShrunk;
     });
   };
+
+  // A native listener: the grid has its own React root (syncRoot.tsx), whose
+  // change events React does not pass through this component.
+  const pictureRef = useRef(onPictureChosen);
+  pictureRef.current = onPictureChosen;
+  useEffect(() => {
+    const box = gridBox.current;
+    if (!box || access !== 'write') return;
+    const listener = (e: Event) => pictureRef.current(e);
+    box.addEventListener('change', listener, true);
+    return () => box.removeEventListener('change', listener, true);
+  }, [access]);
 
   const blockEdit = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
     e.preventDefault();
@@ -795,9 +1136,10 @@ export default function SheetEditor({
           showFormulaBar
           showSheetTabs
           cellContextMenu={CELL_MENU}
+          hooks={hooks}
         />
       ) : null,
-    [base, onOp, access],
+    [base, onOp, access, hooks],
   );
 
   return (
@@ -833,15 +1175,32 @@ export default function SheetEditor({
               Insert chart
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setPanelOpen((o) => !o)}
-            aria-pressed={panelOpen}
-            className={`rounded border px-2 py-0.5 ${panelOpen ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 hover:bg-gray-50'}`}
-            data-testid="collab-sheet-charts-toggle"
+          <Menu
+            label={`Charts (${charts.length})`}
+            testId="collab-sheet-charts-toggle"
+            disabled={!charts.length}
           >
-            Charts ({charts.length})
-          </button>
+            {(close) =>
+              charts.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close();
+                    goToChart(c);
+                  }}
+                  className="block w-full truncate px-3 py-1 text-left hover:bg-gray-100"
+                  data-testid="collab-sheet-charts-item"
+                >
+                  {c.title || 'Untitled chart'}
+                  <span className="ml-1 text-gray-500">
+                    ({liveSheets.find((s) => s.id === c.sheetId)?.name ?? 'sheet'})
+                  </span>
+                </button>
+              ))
+            }
+          </Menu>
           <button
             type="button"
             onClick={downloadCsv}
@@ -852,28 +1211,59 @@ export default function SheetEditor({
           </button>
         </span>
       </div>
-      {notice && (
-        <div
-          className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900"
-          role="status"
-          data-testid="collab-sheet-notice"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="ml-auto rounded px-1 hover:bg-amber-100"
-            aria-label="Dismiss"
+      <div className="relative flex min-h-0 flex-1">
+        {notice && (
+          <div
+            className="absolute bottom-12 left-1/2 z-[105] flex w-[min(36rem,calc(100%-2rem))] -translate-x-1/2 items-start gap-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 shadow"
+            role="status"
+            data-testid="collab-sheet-notice"
           >
-            x
-          </button>
-        </div>
-      )}
-      <div className="flex min-h-0 flex-1">
+            <span>{notice}</span>
+            {undo && access === 'write' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const spec = undo;
+                  setUndo(null);
+                  setNotice(null);
+                  if (!chartMap || chartMap.has(spec.id)) return;
+                  saveChart(spec, 'restored');
+                  setSelectedId(spec.id);
+                }}
+                className="rounded border border-amber-300 px-1.5 hover:bg-amber-100"
+                data-testid="collab-sheet-chart-undo"
+              >
+                Undo
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="ml-auto rounded px-1 hover:bg-amber-100"
+              aria-label="Dismiss"
+            >
+              x
+            </button>
+          </div>
+        )}
+        {selected && (
+          // Over the grid's toolbar, as Excel swaps in its Chart Design tab:
+          // the grid never moves under the pointer.
+          <div className="absolute inset-x-0 top-0 z-[100] shadow-sm">
+            <ChartDesignBar
+              spec={selected.spec}
+              data={selected.data}
+              canEdit={access === 'write'}
+              tableOpen={tableFor === selected.spec.id}
+              onLook={(patch) => patchChart(selected.spec.id, patch)}
+              onAction={design}
+            />
+          </div>
+        )}
         <div
-          className="relative min-h-0 min-w-0 flex-1"
+          ref={gridBox}
+          className="relative isolate min-h-0 min-w-0 flex-1"
           data-replay-region={`collab-sheet:${documentId}`}
-          onChangeCapture={access === 'write' ? onPictureChosen : undefined}
           // Read only (staff): editing input never reaches the sheet. Selecting,
           // scrolling, arrow keys and copying still work.
           onDoubleClickCapture={access === 'write' ? undefined : blockEdit}
@@ -883,29 +1273,78 @@ export default function SheetEditor({
           onContextMenuCapture={access === 'write' ? undefined : blockEdit}
           onDropCapture={access === 'write' ? undefined : blockEdit}
         >
-          {workbook ?? <p className="p-6 text-sm text-gray-500">Opening the spreadsheet...</p>}
-        </div>
-        {panelOpen && (
-          <ChartsPanel
-            charts={charts}
-            sheets={liveSheets}
+          {workbook ? (
+            <SyncRoot element={workbook} className="h-full w-full" />
+          ) : (
+            <p className="p-6 text-sm text-gray-500">Opening the spreadsheet...</p>
+          )}
+          <SheetChartLayer
+            target={cellArea}
+            charts={placed}
+            zoom={zoom}
+            geo={geo}
+            selectedId={selectedId}
             canEdit={access === 'write'}
-            onEdit={(spec) => setDraft({ spec, isNew: false })}
-            onDelete={deleteChart}
-            onClose={() => setPanelOpen(false)}
+            tableFor={tableFor}
+            editing={editing}
+            onSelect={(id) => {
+              if (id !== selectedId) setTableFor(null);
+              setSelectedId(id);
+            }}
+            onPlace={(id, pos, kind) => patchChart(id, { pos }, kind)}
+            onEditText={startTextEdit}
+            onEditDone={finishTextEdit}
+            onKey={onChartKey}
+            onCopy={onChartCopy}
+            svgRef={(id, el) => {
+              if (el) svgs.current.set(id, el);
+              else svgs.current.delete(id);
+            }}
           />
-        )}
+        </div>
       </div>
-      {draft && (
-        <ChartDialog
-          key={draft.spec.id}
-          draft={draft.spec}
-          sheets={liveSheets}
-          isNew={draft.isNew}
-          onSave={saveChart}
-          onCancel={() => setDraft(null)}
-        />
-      )}
+      {gallery &&
+        (() => {
+          if (gallery.mode === 'insert') {
+            const src = liveSheets.find((s) => s.id === gallery.sheetId);
+            return src ? (
+              <ChartGallery
+                sheet={src}
+                base={gallery.base}
+                recommendedKey={gallery.recommendedKey}
+                onPick={pickFromGallery}
+                onCancel={() => setGallery(null)}
+              />
+            ) : null;
+          }
+          const spec = charts.find((c) => c.id === gallery.chartId);
+          const src = spec && liveSheets.find((s) => s.id === spec.sheetId);
+          return spec && src ? (
+            <ChartGallery
+              sheet={src}
+              base={spec}
+              current={spec}
+              recommendedKey={recommended(src, spec.range, spec).key}
+              onPick={pickFromGallery}
+              onCancel={() => setGallery(null)}
+            />
+          ) : null;
+        })()}
+      {selectDataFor &&
+        (() => {
+          const spec = charts.find((c) => c.id === selectDataFor);
+          return spec ? (
+            <SelectDataDialog
+              spec={spec}
+              sheets={liveSheets}
+              onSave={(patch) => {
+                setSelectDataFor(null);
+                patchChart(spec.id, patch);
+              }}
+              onCancel={() => setSelectDataFor(null)}
+            />
+          ) : null;
+        })()}
     </div>
   );
 }

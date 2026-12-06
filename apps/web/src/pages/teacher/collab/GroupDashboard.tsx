@@ -612,6 +612,7 @@ function ThinkingView({ d }: { d: Dashboard }) {
 const ACTION_ORDER: Array<[string, string, string]> = [
   ['Write', 'COLLAB_DOC_EDIT_BATCH', 'Editing periods (10 s)'],
   ['Write', 'COLLAB_SHEET_CHART_CHANGED', 'Chart changes'],
+  ['Write', 'COLLAB_DOC_CHART_CHANGED', 'Linked charts in documents'],
   ['Write', 'COLLAB_ATTACHMENT_INSERTED', 'Files inserted into a document'],
   ['Write', 'COLLAB_DOC_RESTORED', 'Versions restored'],
   ['Read', 'COLLAB_DOC_OPENED', 'Documents opened'],

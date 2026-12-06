@@ -2,7 +2,7 @@
 
 _Generated from `packages/shared/src/action-catalogue.ts` by `pnpm --filter @ats/shared run gen:catalogue`. Do not edit by hand._
 
-172 platform actions (164 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
+173 platform actions (165 with an emitter, 8 deprecated), plus 50 library v2 terms that are realised by other actions or not emitted.
 
 Level: **ACT** learner action · **SYS** system · **QUALITY** capture health · **REF** reference outcome. Side: who writes it. Text fields hold free text (recorded; consent is on the study consent form). Required and optional metadata keys with their JSON type; other keys are allowed.
 
@@ -361,6 +361,7 @@ Level: **ACT** learner action · **SYS** system · **QUALITY** capture health ·
 | `COLLAB_COMMENT_CREATED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number, `quoteLength`: number |
 | `COLLAB_COMMENT_REPLIED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string, `starter`: string, `length`: number |
 | `COLLAB_COMMENT_RESOLVED` | ACT | client | instant |  | `threadId`: string, `documentId`: string | `groupId`: string |
+| `COLLAB_DOC_CHART_CHANGED` | ACT | client | instant |  | `documentId`: string, `groupId`: string, `sheetDocumentId`: string, `chartId`: string, `change`: string | `linked`: boolean, `projectId`: string |
 | `COLLAB_DOC_EDIT_BATCH` | ACT | client | interval |  | `documentId`: string, `groupId`: string, `charsInserted`: number, `charsDeleted`: number | `ownCharsDeleted`: number, `othersCharsDeleted`: number, `blocksTouched`: number, `windowMs`: number, `projectId`: string, `kind`: string, `sheetOpBatches`: number, `sheetCellOps`: number |
 | `COLLAB_DOC_OPENED` | ACT | client | instant |  | `documentId`: string, `groupId`: string | `projectId`: string, `access`: string |
 | `COLLAB_DOC_RESTORED` | ACT | client | instant |  | `documentId`: string, `snapshotId`: string | `groupId`: string |

@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import { pngDataUrl } from './chartClipboard';
 
 /**
  * Print (or save as PDF from the print dialog) and download a shared document
@@ -22,13 +23,15 @@ ul[data-type="taskList"] { list-style: none; padding-left: 0; }
 ul[data-type="taskList"] li { display: flex; gap: 6px; }
 .collab-page-break { break-after: page; page-break-after: always; height: 0; border: 0; }
 .collab-page-break::after { content: none; }
+figure.collab-doc-chart { margin: 8px auto; text-align: center; break-inside: avoid; }
+figure.collab-doc-chart > div > div { border: 0 !important; }
 `;
 
-function cleanBody(editor: Editor): string {
+function cleanCopy(editor: Editor): HTMLElement {
   const copy = editor.view.dom.cloneNode(true) as HTMLElement;
   copy
     .querySelectorAll(
-      '.collab-page-gap, [class*="collaboration-carets"], [data-testid="collab-paste-chip"], .ProseMirror-widget, .ProseMirror-gapcursor',
+      '.collab-page-gap, [class*="collaboration-carets"], [data-testid="collab-paste-chip"], .ProseMirror-widget, .ProseMirror-gapcursor, [data-chart-tools], [data-testid="collab-sheet-chart-tip"]',
     )
     .forEach((n) => n.remove());
   copy.querySelectorAll('[contenteditable]').forEach((n) => n.removeAttribute('contenteditable'));
@@ -42,6 +45,24 @@ function cleanBody(editor: Editor): string {
     .forEach((n) => {
       n.replaceWith(...Array.from(n.childNodes));
     });
+  return copy;
+}
+
+const cleanBody = (editor: Editor) => cleanCopy(editor).innerHTML;
+
+/** Charts become pictures (Word does not draw inline SVG). */
+async function chartsAsPictures(copy: HTMLElement): Promise<string> {
+  const svgs = Array.from(copy.querySelectorAll<SVGSVGElement>('figure.collab-doc-chart svg'));
+  for (const svg of svgs) {
+    const url = await pngDataUrl(svg).catch(() => null);
+    if (!url) continue;
+    const img = document.createElement('img');
+    img.src = url;
+    img.width = svg.width.baseVal.value;
+    img.height = svg.height.baseVal.value;
+    img.alt = svg.getAttribute('aria-label') ?? 'Chart';
+    svg.replaceWith(img);
+  }
   return copy.innerHTML;
 }
 
@@ -78,8 +99,9 @@ export function printDoc(editor: Editor, title: string) {
 }
 
 /** A .doc file (HTML that Word, LibreOffice and Google Docs open). */
-export function downloadDoc(editor: Editor, title: string) {
-  const blob = new Blob(['\uFEFF', htmlDocument(title, cleanBody(editor), true)], {
+export async function downloadDoc(editor: Editor, title: string) {
+  const body = await chartsAsPictures(cleanCopy(editor));
+  const blob = new Blob(['\uFEFF', htmlDocument(title, body, true)], {
     type: 'application/msword',
   });
   const a = document.createElement('a');

@@ -1592,9 +1592,9 @@ export const ACTION_CATALOGUE = {
     optional: { projectId: 'string', wentWellLength: 'number', changeLength: 'number' },
   },
   /**
-   * A chart in a group spreadsheet was added, edited or deleted (change:
-   * added | edited | deleted). The chart's type and the size of its cell
-   * range; never the cell values.
+   * A chart in a group spreadsheet was changed (change: added | edited |
+   * deleted | moved | resized | copied | restored). The chart's type and the
+   * size of its cell range; never the cell values.
    */
   COLLAB_SHEET_CHART_CHANGED: {
     level: 'ACT',
@@ -1603,6 +1603,26 @@ export const ACTION_CATALOGUE = {
     surface: 'K Collaborative project course workspace (/student/collab)',
     required: { documentId: 'string', groupId: 'string', chartId: 'string', change: 'string' },
     optional: { chartType: 'string', cells: 'number', projectId: 'string' },
+  },
+  /**
+   * A spreadsheet chart in a shared document: pasted (linked to its table),
+   * unlinked, updated from the spreadsheet with "Update now", or resized
+   * (change: pasted | unlinked | refreshed | resized). documentId is the
+   * text document, sheetDocumentId the spreadsheet; never the values.
+   */
+  COLLAB_DOC_CHART_CHANGED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: {
+      documentId: 'string',
+      groupId: 'string',
+      sheetDocumentId: 'string',
+      chartId: 'string',
+      change: 'string',
+    },
+    optional: { linked: 'boolean', projectId: 'string' },
   },
   /** An earlier version of a shared document was opened (read-only). */
   COLLAB_DOC_VERSION_VIEWED: {

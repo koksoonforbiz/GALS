@@ -7,16 +7,33 @@
  */
 import { test, expect } from '@playwright/test';
 import type { Op, Sheet } from '@fortune-sheet/core';
-import { applyEntries, splitSheet } from '../apps/web/src/features/collab/workspace/sheetReplay';
 import {
+  applyEntries,
+  splitSheet,
+  startingPoint,
+  type Entry,
+} from '../apps/web/src/features/collab/workspace/sheetReplay';
+import {
+  GALLERY,
   chartData,
+  chartTsv,
   colName,
+  currentRegion,
+  galleryKey,
   guessOptions,
   niceTicks,
   parseA1,
   rangeToA1,
+  stackLayout,
   usedRange,
+  withType,
 } from '../apps/web/src/features/collab/workspace/sheetChartData';
+import { withFormulaResults } from '../apps/web/src/features/collab/workspace/sheetFormulas';
+import {
+  CHART_MIME,
+  makeClip,
+  readClip,
+} from '../apps/web/src/features/collab/workspace/chartClipboard';
 
 const base = (): Sheet[] => [
   {
@@ -257,4 +274,149 @@ test('a large sheet is shared in parts under the size limit; rows past the budge
   const [part] = applyEntries([capped.first], capped.batches);
   const rowsIn = new Set((part!.celldata ?? []).map((x) => x.r));
   expect(rowsIn.size).toBe(capped.rowsKept + 1); // plus the header row
+});
+
+// ---------------------------------------------------------------------------
+// Inserting charts as Excel does, and charts linked into documents.
+
+test('one selected cell charts its current region, bordered by empty rows and columns', () => {
+  const sheet = sheetOf([
+    [null, null, null, null, null, null],
+    [null, 'Month', 'Sales', null, null, 'far'],
+    [null, 'Jan', 5, null, null, null],
+    [null, 'Feb', 7, null, null, null],
+    [null, null, null, null, null, null],
+    [null, 'other', null, null, null, null],
+  ]);
+  expect(currentRegion(sheet, 2, 2)).toEqual({ r0: 1, c0: 1, r1: 3, c1: 2 });
+  // An empty cell touching the block (even diagonally) takes the block and itself, as in Excel.
+  expect(currentRegion(sheet, 3, 3)).toEqual({ r0: 1, c0: 1, r1: 3, c1: 3 });
+  expect(currentRegion(sheet, 3, 4)).toBeNull();
+});
+
+test('stacked layout: positives stack up and negatives down; 100% scales each category', () => {
+  const series = [
+    { name: 'A', values: [2, -1, null] },
+    { name: 'B', values: [3, -3, 4] },
+  ];
+  expect(stackLayout(series, 3, 'stacked')).toEqual([
+    [{ from: 0, to: 2 }, { from: 0, to: -1 }, null],
+    [
+      { from: 2, to: 5 },
+      { from: -1, to: -4 },
+      { from: 0, to: 4 },
+    ],
+  ]);
+  const pct = stackLayout(series, 3, 'percent');
+  expect(pct[0]![0]).toEqual({ from: 0, to: 40 });
+  expect(pct[1]![0]).toEqual({ from: 40, to: 100 });
+  expect(pct[1]![1]).toEqual({ from: -25, to: -100 });
+});
+
+test('Change Chart Type keeps the chart elements and drops options of the old type', () => {
+  const line = GALLERY.find((g) => g.key === 'line-markers')!;
+  const stacked = GALLERY.find((g) => g.key === 'column-stacked')!;
+  const look = withType({ type: 'column', variant: 'stacked', title: 'T', legend: 'right' }, line);
+  expect(look).toEqual({ type: 'line', markers: true, title: 'T', legend: 'right' });
+  expect(galleryKey(look)).toBe('line-markers');
+  expect(galleryKey(withType(look, stacked))).toBe('column-stacked');
+  for (const g of GALLERY) expect(galleryKey(g.look)).toBe(g.key);
+});
+
+test('a linked chart redraws from the shared change list, formulas worked out again', () => {
+  const init: Sheet = {
+    id: 's1',
+    name: 'Sheet1',
+    order: 0,
+    celldata: [
+      { r: 0, c: 0, v: { v: 'Item', m: 'Item' } },
+      { r: 0, c: 1, v: { v: 'Score', m: 'Score' } },
+      { r: 1, c: 0, v: { v: 'a', m: 'a' } },
+      { r: 1, c: 1, v: { v: 10, m: '10', ct: { t: 'n', fa: 'General' } } },
+      { r: 2, c: 0, v: { v: 'b', m: 'b' } },
+      // A stale result: B2 changes later, and the change list does not carry B3's new result.
+      { r: 2, c: 1, v: { f: '=B2*2', v: 20, m: '20' } },
+    ],
+  };
+  const entries = [
+    { id: 'e1', kind: 'init', sheets: [init] },
+    {
+      id: 'e2',
+      kind: 'ops',
+      ops: [
+        {
+          op: 'replace',
+          id: 's1',
+          path: ['data', 1, 1],
+          value: { v: 30, m: '30', ct: { t: 'n', fa: 'General' } },
+        },
+      ],
+    },
+  ] as unknown as Entry[];
+  const p = startingPoint(entries, undefined)!;
+  expect(p.replay).toHaveLength(1);
+  const sheets = applyEntries(
+    p.sheets,
+    p.replay.map((e) => e.ops ?? []),
+    true,
+  );
+  const range = parseA1('A1:B3')!;
+  const fresh = withFormulaResults(sheets, 's1', range)!;
+  const spec = {
+    type: 'column' as const,
+    range,
+    headerRow: true,
+    labelCol: true,
+    seriesIn: 'columns' as const,
+  };
+  expect(chartData(fresh, spec).series).toEqual([{ name: 'Score', values: [30, 60] }]);
+  expect(withFormulaResults(sheets, 'nope', range)).toBeNull();
+  // A snapshot that matches the list is the starting point; a stale one is not.
+  const snap = { count: 1, lastId: 'e1', sheets: [init] };
+  expect(startingPoint(entries, snap)!.replay).toHaveLength(1);
+  expect(startingPoint(entries, { ...snap, lastId: 'x' })!.sheets).toEqual([init]);
+});
+
+test('a circular formula gives an error rather than hanging', () => {
+  const sheet = {
+    id: 's1',
+    name: 'Sheet1',
+    data: [
+      [
+        { f: '=B1+1', v: 0 },
+        { f: '=A1+1', v: 0 },
+      ],
+    ],
+  } as unknown as Sheet;
+  const out = withFormulaResults([sheet], 's1', parseA1('A1:B1')!)!;
+  expect(String(out.data![0]![0]!.v)).toMatch(/^#(REF|VALUE)!$/);
+});
+
+test('a copied chart is read back from its own type or from the HTML marker', () => {
+  const clip = makeClip({
+    groupId: 'g1',
+    sheetDocId: 'd1',
+    chartId: 'c1',
+    sheetTitle: 'Results',
+    look: { type: 'column', title: 'Scores' },
+    data: {
+      categories: ['a', 'b'],
+      series: [{ name: 'Score', values: [1, 2] }],
+      dropped: 0,
+      truncated: 0,
+    },
+    w: 480,
+    h: 288,
+  });
+  const dt = (m: Record<string, string>) =>
+    ({ getData: (t: string) => m[t] ?? '' }) as unknown as DataTransfer;
+  expect(readClip(dt({ [CHART_MIME]: JSON.stringify(clip) }))?.chartId).toBe('c1');
+  const b64 = Buffer.from(JSON.stringify(clip), 'utf8').toString('base64');
+  expect(readClip(dt({ 'text/html': `<img src="x"><!--gals-chart:${b64}-->` }))?.sheetTitle).toBe(
+    'Results',
+  );
+  expect(readClip(dt({ 'text/html': '<p>plain</p>', 'text/plain': 'a\tb' }))).toBeNull();
+  expect(readClip(dt({ [CHART_MIME]: '{"kind":"other"}' }))).toBeNull();
+  expect(readClip(null)).toBeNull();
+  expect(chartTsv(clip.data, 'Scores')).toBe('Scores\n\tScore\na\t1\nb\t2');
 });

@@ -537,3 +537,28 @@
     - Charts in submissions and in the AI assistant's context (spreadsheets still cannot be submitted).
     - The dashboard is computed on request; for many groups or long courses a worker (Prompt 12) should take it over.
     - Showing a group-awareness view to students (`collab_show_contribution`) stays off.
+
+- **2026-12-07, charts as in Excel, copied into documents as linked charts (PI request).**
+  - Spreadsheet charts now work like Excel's:
+    - Insert, Chart: one selected cell charts its current region (the filled block around it, as Excel does), otherwise the selection, otherwise the used range. A gallery offers Excel's types (clustered, stacked and 100% column, bar and area; line with or without markers; pie, doughnut; scatter with or without lines) and opens on a recommended type.
+    - The chart floats over the grid beside its data (below it when it does not fit), scrolls with the cells and is drawn on its own sheet only. Drag to move, eight handles to resize, Delete to remove (Undo for 15 seconds), Ctrl+C to copy, double-click a title to edit it, Escape to deselect. A click on the grid deselects.
+    - Chart Design bar while a chart is selected: Add Chart Element (titles, axis titles, legend position, data labels, gridlines, axes), Quick Layout, Switch Row/Column, Select Data (A1 range), Change Chart Type (keeps the chart elements), View data, Download picture, Copy chart, Delete. Charts (n) lists the workbook's charts and goes to one.
+    - Not included: Excel's Change Colors (the colours stay the validated colour-blind-safe palette), chart filters, combo charts, a secondary axis and trendlines.
+  - Copy and paste into a document (Excel to Word):
+    - "Copy chart" (or Ctrl+C) puts three forms on the clipboard: the link (`application/x-gals-chart`), HTML with a PNG picture (Word, Google Docs, email) and the data as tab-separated text.
+    - Pasted into a document of the same group, it becomes a linked chart (Tiptap node `sheetChart`). It redraws when the table changes, from a read-only connection to the spreadsheet (shared by every chart linking to it, at most 6 spreadsheets open; formulas are worked out again with FortuneSheet's own parser, `sheetFormulas.ts`). Tools on the chart: Update now, Open spreadsheet (opens the sheet with the chart selected), size S, M, L, Download picture, Unlink (it keeps the last picture and stops changing). Pasted into another group's document it is not linked.
+    - Each linked chart's last state is saved in the document (Yjs map `chartSnapshots`): on Update now, before a submission, and at most every 5 minutes while it changes. Members who cannot open the spreadsheet, and the teacher's exports, see that saved state. Writing a snapshot is not counted as typing.
+    - Word download puts each chart in as a picture. The server export (`doc-export.ts`) renders a saved chart as a captioned table of its data (text export: a label and its values), from the sanitised snapshot only (at most 500 points and 8 series).
+  - Fix of a data loss bug that was already deployed (99f0e57): a member's overwritten cells could go blank while teammates had the sheet open. FortuneSheet reads its cell editor inside a React state updater, and React 18 can run that updater again after the editor has closed, which writes an empty cell. The grid is now rendered in a legacy synchronous root (`syncRoot.tsx`); the chart layer handles its own events before the grid sees them.
+  - Migration `20261207100000_collab_doc_charts` (additive): action `COLLAB_DOC_CHART_CHANGED` (linked chart pasted, updated with Update now, resized or unlinked; never cell values). In the dashboard's Write category. Catalogue regenerated. No new API routes.
+  - Verified:
+    - `e2e/collab-sheet-charts.e2e.spec.ts`, rewritten (2):
+      - on the sheet: insert from one cell (the gallery opens on the recommended type), hover shows a formula result, move, resize, Add Chart Element (data labels, legend), title editing, Change Chart Type and Switch Row/Column, the data table and picture, a teammate sees the chart and it follows a cell edit, a large picture is made smaller, the teacher sees it read only (Copy and the data table), the Delete key and Undo as the teammate sees them;
+      - copy and paste into a document: the chart is linked and redraws for a teammate when a cell changes (a formula result included), Update now, Unlink stops it changing, the Word download has the charts as pictures, Open spreadsheet opens the sheet with the chart selected. Select Data, the Charts list and the S, M, L sizes are not covered by these tests.
+    - `e2e/collab-sheet.e2e.spec.ts` (existing, with the grid in the synchronous root) passes. The data loss was reproduced at 99f0e57 with two members and fixed (the member's 400 stays).
+    - `e2e/collab-sheet.unit.spec.ts` (17, 6 new): current region, stacked and 100% layout, Change Chart Type, a linked chart rebuilt from the change list with fresh formula results, a circular formula, reading a copied chart from the clipboard.
+    - `apps/api/src/collab/doc-export.spec.ts`: a linked chart in the export (a forged chart in the document is replaced by the sanitised snapshot). API collab suites 14 and 88 pass. Catalogue check OK.
+    - Type checks and lint clean; two-door checks OK; bundle check: student entry +4,016 (limit +5,120), staff entry +28,710 (limit +30,720); charts and linked charts stay in the workspace's lazy chunk.
+  - Open questions:
+    - The grid data loss fix is not deployed yet; the live site (99f0e57) still has the bug.
+    - Linked charts read the spreadsheet as the member can see it; a chart pasted into another group's document is a plain picture of the data at copy time.

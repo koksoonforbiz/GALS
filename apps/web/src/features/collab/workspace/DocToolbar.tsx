@@ -378,7 +378,7 @@ export default function DocToolbar({
       <Btn
         label="Download as Word (.doc)"
         icon={<Download size={sz} />}
-        onClick={() => downloadDoc(editor, title)}
+        onClick={() => void downloadDoc(editor, title)}
       />
       <input
         ref={fileRef}
