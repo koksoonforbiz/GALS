@@ -1,9 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from 'react';
 import { Workbook, type WorkbookInstance } from '@fortune-sheet/react';
 import type { Op, Sheet } from '@fortune-sheet/core';
 import '@fortune-sheet/react/dist/index.css';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { applyEntries } from './sheetReplay';
+import { applyEntries, splitSheet } from './sheetReplay';
+import { ChartDialog, ChartsPanel } from './SheetChartsPanel';
+import { guessOptions, usedRange, type ChartSpec } from './sheetChartData';
+import { shrinkImage } from './sheetImages';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { api } from '../../../lib/api';
@@ -22,6 +33,12 @@ import { useActivityLog } from '../../../lib/activity-log';
  * the list's order; when two members' batches cross, the order Yjs settles on
  * differs from the order a member saw them, and that member's sheet is
  * rebuilt from the snapshot and the list, so everyone ends with the same sheet.
+ *
+ * Charts (6 December 2026) are records in the shared map `sheetCharts`, drawn
+ * from the live cells (sheetChartData.ts). No single change may exceed the
+ * collab service's 256 KB limit: pictures are made smaller first
+ * (sheetImages.ts), a large dataset is shared in parts (splitSheet), and a
+ * change that is still too large is undone with a message instead of sent.
  */
 
 export interface ImportTable {
@@ -37,6 +54,8 @@ interface Entry {
   kind: 'init' | 'ops';
   ops?: Op[];
   sheets?: Sheet[];
+  /** A part of an imported dataset (shared in parts; not typed by the member). */
+  imp?: true;
 }
 interface Snapshot {
   count: number;
@@ -45,6 +64,33 @@ interface Snapshot {
 }
 
 const SNAPSHOT_EVERY = 300;
+/** Largest change batch sent as one update (the collab service refuses updates over 256 KB). */
+const MAX_BATCH_CHARS = 200_000;
+/** The FortuneSheet right-click menu without its "chart" item (not built in 1.0.4; charts are ours). */
+const CELL_MENU = [
+  'copy',
+  'paste',
+  '|',
+  'insert-row',
+  'insert-column',
+  'delete-row',
+  'delete-column',
+  'delete-cell',
+  'hide-row',
+  'hide-column',
+  'set-row-height',
+  'set-column-width',
+  '|',
+  'clear',
+  'sort',
+  'orderAZ',
+  'orderZA',
+  'filter',
+  'image',
+  'link',
+  'data',
+  'cell-format',
+];
 /**
  * A new empty sheet. The sheet id must be fixed when the spreadsheet is
  * created: FortuneSheet invents a random id for a sheet without one, and each
@@ -148,6 +194,71 @@ function cellsOf(e: Entry): Set<string> | null {
   return out;
 }
 
+/**
+ * Formula cells, followed from the change batches themselves ("sheet:row:col").
+ * The grid's own state can lag a moment behind the latest change, so asking
+ * it whether a cell holds a formula sometimes said no, and a member then
+ * shared a recalculated (possibly stale) result over everyone's.
+ */
+function noteFormulas(set: Set<string>, ops: Op[]) {
+  for (const o of ops) {
+    if (o.path[0] !== 'data' || typeof o.path[1] !== 'number' || typeof o.path[2] !== 'number')
+      continue;
+    const key = `${o.id ?? ''}:${o.path[1]}:${o.path[2]}`;
+    if (o.path.length === 3) {
+      if (o.op !== 'remove' && (o.value as { f?: string } | null)?.f) set.add(key);
+      else set.delete(key);
+    } else if (o.path[3] === 'f') {
+      if (o.op !== 'remove' && o.value) set.add(key);
+      else set.delete(key);
+    }
+  }
+}
+function formulasOf(sheets: Sheet[]): Set<string> {
+  const set = new Set<string>();
+  for (const sh of sheets)
+    for (const x of sh.celldata ?? []) if (x.v?.f) set.add(`${sh.id}:${x.r}:${x.c}`);
+  return set;
+}
+
+/**
+ * Partial changes to a cell (one property each, as FortuneSheet sends a
+ * value typed into a cleared cell) are sent as one write of the whole cell,
+ * so a teammate whose copy of the cell is empty still gets the value.
+ */
+function wholeCells(ops: Op[], sheets: Map<string | undefined, Sheet>): Op[] {
+  const cells = new Map<
+    string,
+    { id?: string; r: number; c: number; v: Record<string, unknown> }
+  >();
+  const out: Op[] = [];
+  for (const o of ops) {
+    if (
+      o.path[0] !== 'data' ||
+      o.path.length !== 4 ||
+      typeof o.path[1] !== 'number' ||
+      typeof o.path[2] !== 'number'
+    ) {
+      out.push(o);
+      continue;
+    }
+    const r = o.path[1];
+    const c = o.path[2];
+    const key = `${o.id ?? ''}:${r}:${c}`;
+    let cell = cells.get(key);
+    if (!cell) {
+      const now = sheets.get(o.id)?.data?.[r]?.[c];
+      cell = { id: o.id, r, c, v: { ...(now ?? {}) } };
+      cells.set(key, cell);
+      out.push({ op: 'replace', id: o.id, path: ['data', r, c], value: cell.v } as Op);
+    }
+    const k = String(o.path[3]);
+    if (o.op === 'remove') delete cell.v[k];
+    else cell.v[k] = o.value;
+  }
+  return out;
+}
+
 /** Do two groups of batches write disjoint cells (so their order does not matter)? */
 function commute(a: Entry[], b: Entry[]): boolean {
   const cells = new Set<string>();
@@ -196,6 +307,23 @@ export default function SheetEditor({
   const editsInWindow = useRef(0);
   const readyRef = useRef(false);
   const cellOpsInWindow = useRef(0);
+  const formulaCells = useRef(new Set<string>());
+  const [charts, setCharts] = useState<ChartSpec[]>([]);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const panelShownOnce = useRef(false);
+  const [draft, setDraft] = useState<{ spec: ChartSpec; isNew: boolean } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Bumped (at most every 120 ms) when cells change, so open charts redraw.
+  const [tick, setTick] = useState(0);
+  const tickTimer = useRef(0);
+  const bumpData = useCallback(() => {
+    if (tickTimer.current) return;
+    tickTimer.current = window.setTimeout(() => {
+      tickTimer.current = 0;
+      setTick((t) => t + 1);
+    }, 120);
+  }, []);
+  useEffect(() => () => window.clearTimeout(tickTimer.current), []);
 
   useEffect(() => {
     const ydoc = new Y.Doc({ gc: false });
@@ -222,6 +350,24 @@ export default function SheetEditor({
 
   const list = conn?.ydoc.getArray<Entry>('sheetOps');
   const snapMap = conn?.ydoc.getMap<Snapshot>('sheetSnap');
+  const chartMap = conn?.ydoc.getMap<ChartSpec>('sheetCharts');
+
+  // Charts: every member's list follows the shared map. The panel opens by
+  // itself the first time the spreadsheet is seen with charts.
+  useEffect(() => {
+    if (!chartMap) return;
+    const read = () => {
+      const all = Array.from(chartMap.values()).sort((a, b) => a.created - b.created);
+      setCharts(all);
+      if (all.length && !panelShownOnce.current) {
+        panelShownOnce.current = true;
+        setPanelOpen(true);
+      }
+    };
+    read();
+    chartMap.observe(read);
+    return () => chartMap.unobserve(read);
+  }, [chartMap]);
 
   /** Starting point (snapshot or the first init entry) and the batches after it, in the shared order. */
   const plan = useCallback((): { sheets: Sheet[]; replay: Entry[] } | null => {
@@ -251,6 +397,7 @@ export default function SheetEditor({
       p.replay.map((e) => e.ops ?? []),
     );
     pendingReplay.current = [];
+    formulaCells.current = formulasOf(sheets);
     setBase((b) => ({ key: (b?.key ?? 0) + 1, sheets, replay: [] }));
   }, [plan, list]);
 
@@ -267,10 +414,34 @@ export default function SheetEditor({
     if (!conn || !list || !synced) return;
     if (!list.toArray().some((e) => e.kind === 'init')) {
       if (access !== 'write') return;
-      const sheets = importTable ? tableToSheets(importTable, title) : emptySheets();
+      let sheets = emptySheets();
+      let parts: Op[][] = [];
+      if (importTable) {
+        // Shared in parts, each under the collab service's size limit.
+        const split = splitSheet(tableToSheets(importTable, title)[0]!);
+        sheets = [split.first];
+        parts = split.batches;
+        if (split.rowsLeftOut)
+          setNotice(
+            `This dataset is too large for one spreadsheet: the first ${split.rowsKept} rows were imported and ${split.rowsLeftOut} were left out.`,
+          );
+      }
       list.push([
         { id: crypto.randomUUID(), u: me.id, n: me.name, t: Date.now(), kind: 'init', sheets },
       ]);
+      // One push per part, so each part travels as its own update.
+      for (const ops of parts)
+        list.push([
+          {
+            id: crypto.randomUUID(),
+            u: me.id,
+            n: me.name,
+            t: Date.now(),
+            kind: 'ops',
+            ops,
+            imp: true,
+          },
+        ]);
       if (importTable) onImported?.();
     }
     rebuild();
@@ -325,6 +496,7 @@ export default function SheetEditor({
       }
       applied.current = ids;
       const ops = fresh.filter((e) => e.kind === 'ops').flatMap((e) => e.ops ?? []);
+      noteFormulas(formulaCells.current, ops);
       if (fresh.some((e) => e.kind === 'init') && !base) {
         scheduleRebuild();
         return;
@@ -341,11 +513,12 @@ export default function SheetEditor({
         } finally {
           applyingRemote.current = false;
         }
+        bumpData();
       }
     };
     list.observe(onChange);
     return () => list.unobserve(onChange);
-  }, [list, scheduleRebuild, base, recalc]);
+  }, [list, scheduleRebuild, base, recalc, bumpData]);
 
   // After a (re)mount, replay the batches after the starting point, once
   // FortuneSheet has loaded the sheets (it turns the cell list into its grid
@@ -379,10 +552,11 @@ export default function SheetEditor({
       }
       readyRef.current = true;
       setReady(true);
+      bumpData();
     };
     frame = window.requestAnimationFrame(attempt);
     return () => window.cancelAnimationFrame(frame);
-  }, [base, recalc]);
+  }, [base, recalc, bumpData]);
 
   // Capture (counts only): edits made in the sheet, every 10 s.
   useEffect(() => {
@@ -410,13 +584,14 @@ export default function SheetEditor({
   const lastPushed = useRef<{ json: string; at: number }>({ json: '', at: 0 });
   const onOp = useCallback(
     (raw: Op[]) => {
+      bumpData();
       if (applyingRemote.current || !list || !conn || access !== 'write' || !raw.length) return;
       // Share what members typed and formatted, not what their sheet derived:
       // the formula dependency list (calcChain) and recalculated formula
       // results are worked out again by every member (recalc). Sharing them
       // made members bounce recalculations back and forth endlessly.
       const sheets = new Map((wb.current?.getAllSheets() ?? []).map((sh) => [sh.id, sh]));
-      const ops = raw.filter((o) => {
+      const filtered = raw.filter((o) => {
         if (o.path[0] === 'calcChain') return false;
         if (
           o.path[0] === 'data' &&
@@ -425,13 +600,25 @@ export default function SheetEditor({
         ) {
           const r = o.path[1] as number;
           const c = o.path[2] as number;
+          if (formulaCells.current.has(`${o.id ?? ''}:${r}:${c}`)) return false;
           if (sheets.get(o.id)?.data?.[r]?.[c]?.f) return false;
         }
         return true;
       });
-      if (!ops.length) return;
-      // React's development mode runs FortuneSheet's update twice: skip an exact repeat.
+      if (!filtered.length) return;
+      const ops = wholeCells(filtered, sheets);
+      noteFormulas(formulaCells.current, ops);
       const json = JSON.stringify(ops);
+      // Over the collab service's limit the update would be refused (and the
+      // connection closed) again and again: undo it here instead.
+      if (json.length > MAX_BATCH_CHARS) {
+        setNotice(
+          'That change is too large to share in one go, so it was undone. Paste or fill fewer cells at a time, or use a smaller picture.',
+        );
+        scheduleRebuild();
+        return;
+      }
+      // React's development mode runs FortuneSheet's update twice: skip an exact repeat.
       if (json === lastPushed.current.json && Date.now() - lastPushed.current.at < 200) return;
       lastPushed.current = { json, at: Date.now() };
       const entry: Entry = {
@@ -451,17 +638,122 @@ export default function SheetEditor({
       const all = list.length;
       if (all - (snap?.count ?? 0) >= SNAPSHOT_EVERY && wb.current) {
         const ids = list.toArray().map((e) => e.id);
-        if (applied.current.every((id, i) => ids[i] === id)) {
-          snapMap?.set('latest', {
-            count: all,
-            lastId: ids[all - 1]!,
-            sheets: compact(wb.current.getAllSheets()),
-          });
+        const snapSheets = compact(wb.current.getAllSheets());
+        // A snapshot over the size limit is skipped (opening replays the list instead).
+        if (
+          applied.current.every((id, i) => ids[i] === id) &&
+          JSON.stringify(snapSheets).length <= MAX_BATCH_CHARS
+        ) {
+          snapMap?.set('latest', { count: all, lastId: ids[all - 1]!, sheets: snapSheets });
         }
       }
     },
-    [list, conn, access, me.id, me.name, snapMap],
+    [list, conn, access, me.id, me.name, snapMap, bumpData, scheduleRebuild],
   );
+
+  const liveSheets = useMemo(
+    () => (ready && (panelOpen || draft) ? (wb.current?.getAllSheets() ?? []) : []),
+    // tick: cells changed; base: the grid was rebuilt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tick, ready, panelOpen, draft, base],
+  );
+
+  /** Insert chart: the selected cells, or the whole filled area when one cell is selected. */
+  const insertChart = () => {
+    const w = wb.current;
+    if (!w || !ready) return;
+    const all = w.getAllSheets();
+    const current = all.find((s) => s.id === w.getSheet().id) ?? all[0];
+    if (!current?.id) return;
+    const sel = w.getSelection()?.[0];
+    const single = !sel || (sel.row[0] === sel.row[1] && sel.column[0] === sel.column[1]);
+    const range =
+      (single ? usedRange(current) : null) ??
+      (sel
+        ? { r0: sel.row[0]!, r1: sel.row[1]!, c0: sel.column[0]!, c1: sel.column[1]! }
+        : { r0: 0, c0: 0, r1: 9, c1: 1 });
+    const now = Date.now();
+    setDraft({
+      isNew: true,
+      spec: {
+        id: crypto.randomUUID(),
+        sheetId: current.id,
+        type: 'column',
+        range,
+        title: '',
+        ...guessOptions(current, range),
+        u: me.id,
+        n: me.name,
+        t: now,
+        created: now,
+      },
+    });
+  };
+
+  const trackChart = (spec: ChartSpec, change: 'added' | 'edited' | 'deleted') =>
+    track('COLLAB_SHEET_CHART_CHANGED', {
+      courseId,
+      metadata: {
+        documentId,
+        groupId,
+        chartId: spec.id,
+        change,
+        chartType: spec.type,
+        cells: (spec.range.r1 - spec.range.r0 + 1) * (spec.range.c1 - spec.range.c0 + 1),
+      },
+    });
+
+  const saveChart = (spec: ChartSpec) => {
+    if (!chartMap || access !== 'write') return;
+    const isNew = !chartMap.has(spec.id);
+    chartMap.set(spec.id, { ...spec, u: me.id, n: me.name, t: Date.now() });
+    trackChart(spec, isNew ? 'added' : 'edited');
+    setDraft(null);
+    setPanelOpen(true);
+  };
+
+  const deleteChart = (spec: ChartSpec) => {
+    if (!chartMap || access !== 'write') return;
+    if (
+      !window.confirm(`Delete the chart "${spec.title || 'Untitled'}" for everyone in your group?`)
+    )
+      return;
+    chartMap.delete(spec.id);
+    trackChart(spec, 'deleted');
+  };
+
+  // The grid measures its box on window resize: tell it when the panel opens or closes.
+  useEffect(() => {
+    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+    return () => window.clearTimeout(t);
+  }, [panelOpen]);
+
+  /**
+   * Pictures from the toolbar's file picker are made smaller before the grid
+   * reads them: the event is held back, the smaller file put in the picker,
+   * and the event sent again.
+   */
+  const onPictureChosen = (e: ChangeEvent<HTMLDivElement>) => {
+    const input = e.target as unknown as HTMLInputElement;
+    if (!(input instanceof HTMLInputElement) || input.type !== 'file' || input.dataset.galsShrunk)
+      return;
+    const file = input.files?.[0];
+    if (!file) return;
+    e.stopPropagation();
+    void shrinkImage(file).then((small) => {
+      if (!small) {
+        setNotice('That picture could not be added: even made smaller it is too large.');
+        input.value = '';
+        return;
+      }
+      const dt = new DataTransfer();
+      dt.items.add(small);
+      input.files = dt.files;
+      input.dataset.galsShrunk = '1';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      delete input.dataset.galsShrunk;
+    });
+  };
 
   const blockEdit = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
     e.preventDefault();
@@ -502,6 +794,7 @@ export default function SheetEditor({
           showToolbar={access === 'write'}
           showFormulaBar
           showSheetTabs
+          cellContextMenu={CELL_MENU}
         />
       ) : null,
     [base, onOp, access],
@@ -528,29 +821,91 @@ export default function SheetEditor({
               : 'Connecting...'}
         </span>
         {access !== 'write' && <span className="text-gray-500">Read only</span>}
-        <button
-          type="button"
-          onClick={downloadCsv}
-          className="ml-auto rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50"
-          data-testid="collab-sheet-csv"
+        <span className="ml-auto flex items-center gap-2">
+          {access === 'write' && (
+            <button
+              type="button"
+              onClick={insertChart}
+              disabled={!ready}
+              className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50 disabled:opacity-50"
+              data-testid="collab-sheet-insert-chart"
+            >
+              Insert chart
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPanelOpen((o) => !o)}
+            aria-pressed={panelOpen}
+            className={`rounded border px-2 py-0.5 ${panelOpen ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-gray-300 hover:bg-gray-50'}`}
+            data-testid="collab-sheet-charts-toggle"
+          >
+            Charts ({charts.length})
+          </button>
+          <button
+            type="button"
+            onClick={downloadCsv}
+            className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50"
+            data-testid="collab-sheet-csv"
+          >
+            Download sheet as CSV
+          </button>
+        </span>
+      </div>
+      {notice && (
+        <div
+          className="flex items-start gap-2 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900"
+          role="status"
+          data-testid="collab-sheet-notice"
         >
-          Download sheet as CSV
-        </button>
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="ml-auto rounded px-1 hover:bg-amber-100"
+            aria-label="Dismiss"
+          >
+            x
+          </button>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <div
+          className="relative min-h-0 min-w-0 flex-1"
+          data-replay-region={`collab-sheet:${documentId}`}
+          onChangeCapture={access === 'write' ? onPictureChosen : undefined}
+          // Read only (staff): editing input never reaches the sheet. Selecting,
+          // scrolling, arrow keys and copying still work.
+          onDoubleClickCapture={access === 'write' ? undefined : blockEdit}
+          onKeyDownCapture={access === 'write' ? undefined : blockEditKeys}
+          onPasteCapture={access === 'write' ? undefined : blockEdit}
+          onCutCapture={access === 'write' ? undefined : blockEdit}
+          onContextMenuCapture={access === 'write' ? undefined : blockEdit}
+          onDropCapture={access === 'write' ? undefined : blockEdit}
+        >
+          {workbook ?? <p className="p-6 text-sm text-gray-500">Opening the spreadsheet...</p>}
+        </div>
+        {panelOpen && (
+          <ChartsPanel
+            charts={charts}
+            sheets={liveSheets}
+            canEdit={access === 'write'}
+            onEdit={(spec) => setDraft({ spec, isNew: false })}
+            onDelete={deleteChart}
+            onClose={() => setPanelOpen(false)}
+          />
+        )}
       </div>
-      <div
-        className="relative min-h-0 flex-1"
-        data-replay-region={`collab-sheet:${documentId}`}
-        // Read only (staff): editing input never reaches the sheet. Selecting,
-        // scrolling, arrow keys and copying still work.
-        onDoubleClickCapture={access === 'write' ? undefined : blockEdit}
-        onKeyDownCapture={access === 'write' ? undefined : blockEditKeys}
-        onPasteCapture={access === 'write' ? undefined : blockEdit}
-        onCutCapture={access === 'write' ? undefined : blockEdit}
-        onContextMenuCapture={access === 'write' ? undefined : blockEdit}
-        onDropCapture={access === 'write' ? undefined : blockEdit}
-      >
-        {workbook ?? <p className="p-6 text-sm text-gray-500">Opening the spreadsheet...</p>}
-      </div>
+      {draft && (
+        <ChartDialog
+          key={draft.spec.id}
+          draft={draft.spec}
+          sheets={liveSheets}
+          isNew={draft.isNew}
+          onSave={saveChart}
+          onCancel={() => setDraft(null)}
+        />
+      )}
     </div>
   );
 }

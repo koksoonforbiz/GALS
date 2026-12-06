@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Request,
   UploadedFile,
   UseGuards,
@@ -26,6 +27,7 @@ import { CollabAttachmentsService } from './collab-attachments.service';
 import { CollabAiService } from './collab-ai.service';
 import { CollabSensingService } from './collab-sensing.service';
 import { CollabProbesService } from './collab-probes.service';
+import { CollabDashboardService } from './collab-dashboard.service';
 
 interface StaffReq {
   user: { id: string; role: string };
@@ -44,6 +46,10 @@ const Settings = z
     snapshotMode: z.enum(['default', 'lean']).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, 'Nothing to change');
+const DashboardRange = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+});
 const CreateCourse = z.object({ title, description: z.string().max(5000).optional() });
 const SetFlag = z.object({
   flag: z.enum(COLLAB_FLAGS as [CollabFlag, ...CollabFlag[]]),
@@ -97,6 +103,7 @@ export class CollabAdminController {
     private readonly ai: CollabAiService,
     private readonly sensing: CollabSensingService,
     private readonly probes: CollabProbesService,
+    private readonly dashboards: CollabDashboardService,
   ) {}
 
   @Post('courses')
@@ -276,6 +283,24 @@ export class CollabAdminController {
   @UseGuards(CollabStaffGuard)
   selfReports(@Param('groupId', new ParseUUIDPipe()) groupId: string) {
     return this.probes.staffSelfReports(groupId);
+  }
+
+  /**
+   * The group dashboard (PI request, 6 December 2026): contribution, thinking
+   * process, action metrics and action sequences of every member, over an
+   * optional time range (ISO dates). Computed on request, so rate limited.
+   */
+  @Get('groups/:groupId/dashboard')
+  @UseGuards(CollabStaffGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  dashboard(
+    @Param('groupId', new ParseUUIDPipe()) groupId: string,
+    @Query(new ZodValidationPipe(DashboardRange)) q: z.infer<typeof DashboardRange>,
+  ) {
+    return this.dashboards.groupDashboard(groupId, {
+      from: q.from ? new Date(q.from) : undefined,
+      to: q.to ? new Date(q.to) : undefined,
+    });
   }
 
   /**

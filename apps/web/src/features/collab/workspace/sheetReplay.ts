@@ -120,3 +120,68 @@ export function applyEntries(base: Sheet[], batches: Op[][]): Sheet[] {
     return { ...rest, celldata, calcChain: undefined };
   });
 }
+
+/**
+ * The collab service refuses any single change over 256 KB (and a document
+ * over 5 MB), so a large starting sheet (an imported dataset) is shared as a
+ * starting entry plus further change batches, each well under the limit.
+ * Rows past the overall budget are left out; `rowsKept` says how many data
+ * rows (after the header row) made it in.
+ */
+export const BATCH_CHARS = 150_000;
+export const IMPORT_CHARS = 3_000_000;
+export function splitSheet(
+  sheet: Sheet,
+  batchChars = BATCH_CHARS,
+  totalChars = IMPORT_CHARS,
+): { first: Sheet; batches: Op[][]; rowsKept: number; rowsLeftOut: number } {
+  const cells = [...(sheet.celldata ?? [])].sort((a, b) => a.r - b.r || a.c - b.c);
+  const size = (x: unknown) => JSON.stringify(x).length;
+  const { celldata: _all, ...shell } = sheet;
+  let used = size(shell);
+  let firstUsed = used;
+  const firstCells: NonNullable<Sheet['celldata']> = [];
+  const batches: Op[][] = [];
+  let batch: Op[] = [];
+  let batchUsed = 0;
+  let lastRow = -1;
+  let cut = Number.POSITIVE_INFINITY;
+  let i = 0;
+  // A row goes in whole or not at all.
+  while (i < cells.length) {
+    const r = cells[i]!.r;
+    let j = i;
+    while (j < cells.length && cells[j]!.r === r) j++;
+    const row = cells.slice(i, j);
+    const rowChars = row.reduce((t, x) => t + size(x) + 40, 0);
+    if (used + rowChars > totalChars) {
+      cut = r;
+      break;
+    }
+    used += rowChars;
+    if (!batches.length && !batch.length && firstUsed + rowChars <= batchChars) {
+      firstCells.push(...row);
+      firstUsed += rowChars;
+    } else {
+      if (batchUsed + rowChars > batchChars && batch.length) {
+        batches.push(batch);
+        batch = [];
+        batchUsed = 0;
+      }
+      for (const x of row)
+        batch.push({ op: 'replace', id: sheet.id, path: ['data', x.r, x.c], value: x.v } as Op);
+      batchUsed += rowChars;
+    }
+    lastRow = r;
+    i = j;
+  }
+  if (batch.length) batches.push(batch);
+  const dataRows = new Set(cells.filter((x) => x.r > 0).map((x) => x.r));
+  const kept = [...dataRows].filter((r) => r <= lastRow && r < cut).length;
+  return {
+    first: { ...shell, celldata: firstCells } as Sheet,
+    batches,
+    rowsKept: kept,
+    rowsLeftOut: dataRows.size - kept,
+  };
+}

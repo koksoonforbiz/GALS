@@ -23,6 +23,7 @@ import { CollabController } from './collab.controller';
 import { CollabSensingService } from './collab-sensing.service';
 import { CollabProbesController } from './collab-probes.controller';
 import { CollabProbesService } from './collab-probes.service';
+import { CollabDashboardService } from './collab-dashboard.service';
 import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
 
 /**
@@ -52,6 +53,7 @@ import { CollabAccessGuard, CollabEnabledGuard } from './collab.guards';
     CollabPreviewService,
     CollabRealtimeService,
     CollabProbesService,
+    CollabDashboardService,
     CollabChatService,
     CollabAttachmentsService,
     CollabCommentsService,

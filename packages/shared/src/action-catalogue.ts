@@ -1591,6 +1591,19 @@ export const ACTION_CATALOGUE = {
     required: { groupId: 'string', milestoneId: 'string' },
     optional: { projectId: 'string', wentWellLength: 'number', changeLength: 'number' },
   },
+  /**
+   * A chart in a group spreadsheet was added, edited or deleted (change:
+   * added | edited | deleted). The chart's type and the size of its cell
+   * range; never the cell values.
+   */
+  COLLAB_SHEET_CHART_CHANGED: {
+    level: 'ACT',
+    side: 'client',
+    kind: 'instant',
+    surface: 'K Collaborative project course workspace (/student/collab)',
+    required: { documentId: 'string', groupId: 'string', chartId: 'string', change: 'string' },
+    optional: { chartType: 'string', cells: 'number', projectId: 'string' },
+  },
   /** An earlier version of a shared document was opened (read-only). */
   COLLAB_DOC_VERSION_VIEWED: {
     level: 'ACT',

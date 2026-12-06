@@ -605,6 +605,13 @@ function GroupsOverview({ courseId }: { courseId: string }) {
                   >
                     Open (read only)
                   </Link>
+                  <Link
+                    to={`/teacher/collab/${courseId}/groups/${g.id}/dashboard`}
+                    className="mt-1 block whitespace-nowrap text-blue-600 hover:underline"
+                    data-testid="collab-open-dashboard"
+                  >
+                    Dashboard
+                  </Link>
                   <button
                     type="button"
                     onClick={() => setReports({ id: g.id, name: g.name })}
