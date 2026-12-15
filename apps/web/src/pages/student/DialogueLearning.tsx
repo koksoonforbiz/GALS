@@ -39,6 +39,8 @@ import type { Citation } from '../../components/dialogue/CitationChip';
 
 const PANEL_SIZES_KEY = 'ats:dialogue:panel-sizes';
 const DEFAULT_PANEL_SIZES = { left: 22, right: 28 };
+const DOCUMENT_STATUSES = new Set(['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']);
+const SOURCE_POLL_MS = 5000;
 
 interface Course {
   id: string;
@@ -206,57 +208,101 @@ export function DialogueLearning() {
     }
   }, []);
 
+  // ─── Source processing updates ────────────────────────────
+
+  // One handler for both the socket and the polling fallback below.
+  // The server sends document statuses (PENDING, PROCESSING, COMPLETED,
+  // FAILED) and, after COMPLETED, guide statuses (GENERATING_GUIDE,
+  // GUIDE_READY, GUIDE_FAILED) on the same event. Only document statuses
+  // belong in processingStatus: writing a guide status there hid the Read
+  // and Guide buttons of a finished source until the page was reloaded.
+  const applyProcessingUpdate = useCallback(
+    (documentId: string, status: string) => {
+      if (status === 'GUIDE_READY') {
+        loadSourceGuide(documentId);
+        return;
+      }
+      if (!DOCUMENT_STATUSES.has(status)) return;
+
+      setSources((prev) =>
+        prev.map((s) => (s.id === documentId ? { ...s, processingStatus: status } : s)),
+      );
+
+      if (status === 'COMPLETED' || status === 'FAILED') {
+        setProcessingDocumentIds((prev) => {
+          const next = new Set(prev);
+          next.delete(documentId);
+          return next;
+        });
+      }
+      if (status === 'COMPLETED') {
+        setActiveSourceIds((prev) => new Set([...prev, documentId]));
+        loadSourceGuide(documentId);
+      }
+    },
+    [loadSourceGuide],
+  );
+
   // ─── WebSocket connection ─────────────────────────────────
 
   useEffect(() => {
     if (!user || !activeSession) return;
 
-    const token = localStorage.getItem('token');
     const socket = io(`${getSocketOrigin()}/dialogue`, {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
-      auth: { token },
+      // Fall back to HTTP long-polling when a proxy refuses the WebSocket.
+      tryAllTransports: true,
+      // A function, so a reconnect sends the current token.
+      auth: (cb) => cb({ token: localStorage.getItem('token') }),
     });
 
-    socket.emit('join_session', { sessionId: activeSession.id });
-    socket.emit('join_student', { studentId: user.id });
+    // Rooms are per connection: join again after every reconnect.
+    const join = () => {
+      socket.emit('join_session', { sessionId: activeSession.id });
+      socket.emit('join_student', { studentId: user.id });
+    };
+    socket.on('connect', join);
 
     socket.on('processing_update', (payload: { documentId: string; status: string }) => {
-      setSources((prev) =>
-        prev.map((s) =>
-          s.id === payload.documentId ? { ...s, processingStatus: payload.status } : s,
-        ),
-      );
-
-      if (payload.status === 'COMPLETED') {
-        setProcessingDocumentIds((prev) => {
-          const next = new Set(prev);
-          next.delete(payload.documentId);
-          return next;
-        });
-        setActiveSourceIds((prev) => new Set([...prev, payload.documentId]));
-        // Refresh the source to get guide
-        loadSourceGuide(payload.documentId);
-      }
-
-      if (payload.status === 'FAILED') {
-        setProcessingDocumentIds((prev) => {
-          const next = new Set(prev);
-          next.delete(payload.documentId);
-          return next;
-        });
-      }
-    });
-
-    socket.on('message_chunk', (chunk: { content: string }) => {
-      // Could be used for streaming - for now we use the complete message
-      void chunk;
+      applyProcessingUpdate(payload.documentId, payload.status);
     });
 
     return () => {
       socket.disconnect();
     };
-  }, [user, activeSession, loadSourceGuide]);
+  }, [user, activeSession, applyProcessingUpdate]);
+
+  // Polling fallback: while a source is still being processed, re-read the
+  // session's sources every few seconds, so the status moves on even when
+  // no socket message arrives (blocked socket, or processing that finished
+  // before the socket joined).
+  const hasPendingSource = sources.some(
+    (s) => s.processingStatus === 'PENDING' || s.processingStatus === 'PROCESSING',
+  );
+  const sourcesRef = useRef(sources);
+  sourcesRef.current = sources;
+
+  useEffect(() => {
+    if (!courseId || !activeSession || !hasPendingSource) return;
+    const sessionId = activeSession.id;
+    const timer = window.setInterval(async () => {
+      try {
+        const latest = await api.get<StudentSourceDocument[]>(
+          `/student-rag/courses/${courseId}/documents?sessionId=${sessionId}`,
+        );
+        for (const doc of latest) {
+          const known = sourcesRef.current.find((s) => s.id === doc.id);
+          if (known && known.processingStatus !== doc.processingStatus) {
+            applyProcessingUpdate(doc.id, doc.processingStatus);
+          }
+        }
+      } catch {
+        // Try again on the next tick.
+      }
+    }, SOURCE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [courseId, activeSession, hasPendingSource, applyProcessingUpdate]);
 
   // ─── Keyboard shortcuts ──────────────────────────────────
 

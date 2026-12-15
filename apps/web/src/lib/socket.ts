@@ -23,6 +23,8 @@ export function connectSocket(): Socket {
     socket = io(getSocketOrigin(), {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      // Fall back to HTTP long-polling when a proxy refuses the WebSocket.
+      tryAllTransports: true,
       // The grading gateway authenticates the handshake (two-door Phase 4).
       // A function, not a value, so every reconnect picks up the current
       // token rather than the one from first connect.
