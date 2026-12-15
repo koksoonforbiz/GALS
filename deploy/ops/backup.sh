@@ -5,7 +5,7 @@
 #   deploy/ops/backup.sh manual     the same, recorded as a manual backup
 #
 # Writes, under $BACKUP_DIR (default ~/gals/backups/nightly):
-#   gals-nightly-<ts>-db.sql.gz       pg_dump of the app database (gzip, ~150 MB)
+#   gals-nightly-<ts>-db.sql.gz       pg_dump of the app database (gzip, ~1.7 GB in Dec 2026)
 #   minio-snapshots/<ts>/             the MinIO data (all buckets) as an
 #                                     INCREMENTAL snapshot: files unchanged since
 #                                     the previous snapshot are hard links to it
@@ -60,12 +60,14 @@ compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' </de
 gzip -t "$base-db.sql.gz"
 
 echo "== row counts"
-compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "	" -c "
-  SELECT relname, n_live_tup FROM pg_stat_user_tables
-  WHERE relname IN (''users'',''courses'',''enrollments'',''student_sessions'',''activity_logs'',
-                    ''collab_group'',''collab_document'',''collab_doc_update'',''collab_chat_message'',
-                    ''collab_peer_rating'',''collab_meeting_log'')
-  ORDER BY relname;"' </dev/null >"$base-counts.tsv"
+# The SQL goes in on stdin: quotes inside a single-quoted sh -c string get lost.
+compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "	"' >"$base-counts.tsv" <<'SQL'
+SELECT relname, n_live_tup FROM pg_stat_user_tables
+WHERE relname IN ('users','courses','enrollments','student_sessions','activity_logs',
+                  'collab_group','collab_document','collab_doc_update','collab_chat_message',
+                  'collab_peer_rating','collab_meeting_log')
+ORDER BY relname;
+SQL
 # Exact counts for the tables restore-to-staging.sh checks (n_live_tup is an estimate).
 for t in users courses enrollments collab_document collab_doc_update collab_chat_message; do
   n=$(compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -c 'SELECT count(*) FROM $t'" </dev/null 2>/dev/null || echo "")

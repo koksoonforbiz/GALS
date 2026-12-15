@@ -24,4 +24,4 @@ systemctl --user list-timers | grep gals
 
 Each successful backup is recorded in the `ops_backup_run` table. The staff portal shows teachers and admins a reminder banner when the newest backup is more than 3 days old (`GET /api/ops/backup-status`). Run `./backup.sh manual` for a backup by hand (for example before a deploy) so it is recorded too.
 
-Disk space (15 Dec 2026: 32 GB free, MinIO 3.3 GB, database dump about 150 MB): the first snapshot copies MinIO in full; later ones add only new or changed files, and each database dump is small. Seven days of backups need roughly 3.3 GB plus 1 GB of dumps plus a week of new uploads. rsync is not installed on lithium, so `OFFSITE_TARGET` needs rsync first.
+Disk space (15 Dec 2026: 32 GB free, MinIO 3.3 GB, database dump 1.7 GB gzipped): the first snapshot copies MinIO in full; later ones add only new or changed files. The database dump is a full copy each night, so keep `RETENTION_DAYS=3` on lithium (about 7 GB of dumps) plus about 3.3 GB of snapshots and a week of new uploads. rsync is not installed on lithium, so `OFFSITE_TARGET` needs rsync first.
