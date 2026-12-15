@@ -746,7 +746,9 @@ export class DialogueService {
       const haystackLower = haystack.toLowerCase();
       let score = 0;
       for (const term of queryTerms) {
-        const count = (haystackLower.match(new RegExp(term, 'g')) || []).length;
+        // Plain substring count: the term is student text, so it must not be
+        // read as a regular expression ("c++" used to throw and fail the chat).
+        const count = haystackLower.split(term).length - 1;
         score += count;
       }
       score = score / Math.sqrt(haystack.length / 100);

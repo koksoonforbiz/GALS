@@ -41,6 +41,8 @@ const PANEL_SIZES_KEY = 'ats:dialogue:panel-sizes';
 const DEFAULT_PANEL_SIZES = { left: 22, right: 28 };
 const DOCUMENT_STATUSES = new Set(['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']);
 const SOURCE_POLL_MS = 5000;
+// AI replies and Studio outputs can take well over the 15 s default.
+const AI_TIMEOUT_MS = 180_000;
 
 interface Course {
   id: string;
@@ -198,9 +200,16 @@ export function DialogueLearning() {
 
   const loadSourceGuide = useCallback(async (documentId: string) => {
     try {
-      const guide = await api.get<SourceGuide>(`/student-rag/documents/${documentId}/guide`);
+      const guide = await api.get<SourceGuide | null>(`/student-rag/documents/${documentId}/guide`);
+      // The server answers with an empty body until the guide exists; the
+      // API helper turns that into {}. Treat anything without a summary as
+      // "no guide yet" (GUIDE_READY loads it again when it is done).
+      if (!guide || !guide.summary) {
+        setSelectedSourceGuide(null);
+        return;
+      }
       setSelectedSourceGuide(guide);
-      if (guide.suggestedQuestions) {
+      if (Array.isArray(guide.suggestedQuestions)) {
         setSuggestedQuestions(guide.suggestedQuestions.map((q) => ({ question: q })));
       }
     } catch {
@@ -448,6 +457,10 @@ export function DialogueLearning() {
     async (session: DialogueSession) => {
       setActiveSession(session);
       setSearchParams({ session: session.id });
+      // Clear the previous session's guide and suggested questions.
+      setSelectedSource(null);
+      setSelectedSourceGuide(null);
+      setSuggestedQuestions([]);
       await loadSessionData(session.id);
       // Load session-scoped sources
       if (courseId) {
@@ -460,13 +473,15 @@ export function DialogueLearning() {
             sourcesData.filter((s) => s.processingStatus === 'COMPLETED').map((s) => s.id),
           );
           setActiveSourceIds(completedIds);
+          const completedSource = sourcesData.find((s) => s.processingStatus === 'COMPLETED');
+          if (completedSource) loadSourceGuide(completedSource.id);
         } catch {
           setSources([]);
           setActiveSourceIds(new Set());
         }
       }
     },
-    [courseId, loadSessionData, setSearchParams],
+    [courseId, loadSessionData, setSearchParams, loadSourceGuide],
   );
 
   const lastSentContent = useRef<string>('');
@@ -492,10 +507,14 @@ export function DialogueLearning() {
           const result = await api.post<{
             userMessage: DialogueMessage;
             assistantMessage: DialogueMessage;
-          }>(`/dialogue/sessions/${session.id}/messages`, {
-            content,
-            activeSourceIds: [...activeSourceIds],
-          });
+          }>(
+            `/dialogue/sessions/${session.id}/messages`,
+            {
+              content,
+              activeSourceIds: [...activeSourceIds],
+            },
+            { timeoutMs: AI_TIMEOUT_MS },
+          );
           setMessages((prev) => [...prev, result.userMessage, result.assistantMessage]);
           track('DIALOGUE_SESSION_STARTED', {
             dialogueSessionId: session.id,
@@ -520,10 +539,14 @@ export function DialogueLearning() {
         const result = await api.post<{
           userMessage: DialogueMessage;
           assistantMessage: DialogueMessage;
-        }>(`/dialogue/sessions/${activeSession.id}/messages`, {
-          content,
-          activeSourceIds: [...activeSourceIds],
-        });
+        }>(
+          `/dialogue/sessions/${activeSession.id}/messages`,
+          {
+            content,
+            activeSourceIds: [...activeSourceIds],
+          },
+          { timeoutMs: AI_TIMEOUT_MS },
+        );
         setMessages((prev) => [...prev, result.userMessage, result.assistantMessage]);
         track('DIALOGUE_MESSAGE_SENT', {
           dialogueSessionId: activeSession.id,
@@ -767,12 +790,16 @@ export function DialogueLearning() {
     async (type: string, promptHint?: string) => {
       if (!courseId || !activeSession) return;
       try {
-        const output = await api.post<StudioOutput>(`/dialogue/courses/${courseId}/studio`, {
-          type,
-          sourceIds: [...activeSourceIds],
-          promptHint,
-          sessionId: activeSession.id,
-        });
+        const output = await api.post<StudioOutput>(
+          `/dialogue/courses/${courseId}/studio`,
+          {
+            type,
+            sourceIds: [...activeSourceIds],
+            promptHint,
+            sessionId: activeSession.id,
+          },
+          { timeoutMs: AI_TIMEOUT_MS },
+        );
         setStudioOutputs((prev) => [output, ...prev]);
         track('STUDIO_OUTPUT_REQUESTED', {
           dialogueSessionId: activeSession.id,
@@ -951,7 +978,7 @@ export function DialogueLearning() {
         type="file"
         multiple
         className="hidden"
-        accept=".pdf,.docx,.doc,.txt,.md,.png,.jpg,.webp"
+        accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
             // Trigger upload via SourcesPanel by simulating upload
@@ -982,6 +1009,9 @@ export function DialogueLearning() {
                   const doc = await res.json();
                   handleUploadComplete(doc as StudentSourceDocument);
                   toast('success', `Uploaded ${file.name}`);
+                } else {
+                  const body = await res.json().catch(() => null);
+                  toast('error', body?.message || `Failed to upload ${file.name}`);
                 }
               } catch {
                 toast('error', `Failed to upload ${file.name}`);

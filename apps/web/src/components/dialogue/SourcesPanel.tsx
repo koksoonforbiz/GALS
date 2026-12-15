@@ -168,7 +168,7 @@ export function SourcesPanel({
               multiple
               onChange={(e) => e.target.files && handleUpload(e.target.files)}
               className="hidden"
-              accept=".pdf,.docx,.doc,.txt,.md,.png,.jpg,.webp"
+              accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
             />
           </>
         )}

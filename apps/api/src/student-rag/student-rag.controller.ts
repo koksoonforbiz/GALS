@@ -164,6 +164,22 @@ export class StudentRagController {
     return this.studentRagService.listSources(enrollment.id, sessionId);
   }
 
+  // Declared before ':documentId' so Express does not read "importable" as a
+  // document id (that returned 404 and broke "Import from other sessions").
+  @Get('courses/:courseId/documents/importable')
+  @Roles('student')
+  async listImportableDocuments(
+    @Request() req: { user: RequestUser },
+    @Param('courseId') courseId: string,
+    @Query('sessionId') sessionId: string,
+  ) {
+    const enrollment = await this.verifyEnrollment(req.user.id, courseId);
+    if (!sessionId) {
+      throw new BadRequestException('sessionId is required');
+    }
+    return this.studentRagService.listOtherSessionSources(enrollment.id, sessionId);
+  }
+
   // ─── Get single document ────────────────────────────────
 
   @Get('courses/:courseId/documents/:documentId')
@@ -263,20 +279,6 @@ export class StudentRagController {
   }
 
   // ─── Import documents from other sessions ──────────────
-
-  @Get('courses/:courseId/documents/importable')
-  @Roles('student')
-  async listImportableDocuments(
-    @Request() req: { user: RequestUser },
-    @Param('courseId') courseId: string,
-    @Query('sessionId') sessionId: string,
-  ) {
-    const enrollment = await this.verifyEnrollment(req.user.id, courseId);
-    if (!sessionId) {
-      throw new BadRequestException('sessionId is required');
-    }
-    return this.studentRagService.listOtherSessionSources(enrollment.id, sessionId);
-  }
 
   @Post('courses/:courseId/documents/import')
   @Roles('student')

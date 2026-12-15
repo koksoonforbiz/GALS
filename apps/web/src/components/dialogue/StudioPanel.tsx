@@ -733,7 +733,7 @@ function GuideTab({
       </div>
 
       {/* Table of Contents */}
-      {guide.tableOfContents.length > 0 && (
+      {Array.isArray(guide.tableOfContents) && guide.tableOfContents.length > 0 && (
         <div>
           <button
             onClick={() => setTocExpanded(!tocExpanded)}
@@ -761,7 +761,7 @@ function GuideTab({
       )}
 
       {/* Suggested Questions */}
-      {guide.suggestedQuestions.length > 0 && (
+      {Array.isArray(guide.suggestedQuestions) && guide.suggestedQuestions.length > 0 && (
         <div>
           <h5 className="text-xs font-medium text-gray-500 uppercase mb-1">Suggested Questions</h5>
           <div className="space-y-1">
@@ -779,7 +779,7 @@ function GuideTab({
       )}
 
       {/* Key Topics */}
-      {guide.keyTopics.length > 0 && (
+      {Array.isArray(guide.keyTopics) && guide.keyTopics.length > 0 && (
         <div>
           <h5 className="text-xs font-medium text-gray-500 uppercase mb-1">Key Topics</h5>
           <div className="flex flex-wrap gap-1">
@@ -885,7 +885,10 @@ function InterventionsTab({
 
   // Show the active intervention view
   if (activeType) {
-    const selectedText = capturedText || 'Based on active student sources';
+    // Empty when nothing was highlighted: the server then grounds the activity
+    // in the student's own sources. A placeholder sentence here was long
+    // enough to count as a real selection, so activities were built from it.
+    const selectedText = capturedText;
     const sharedProps = {
       selectedText,
       courseId,

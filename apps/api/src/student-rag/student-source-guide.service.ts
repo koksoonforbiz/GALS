@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../rag/llm.service';
 import { DialogueCourseSettingsSchema } from '@ats/shared';
 import { Prisma } from '@prisma/client';
+import { DialogueGateway } from '../dialogue/dialogue.gateway';
 
 interface GuideJson {
   summary: string;
@@ -22,7 +23,19 @@ export class StudentSourceGuideService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly llmService: LlmService,
+    @Inject(forwardRef(() => DialogueGateway))
+    private readonly dialogueGateway: DialogueGateway,
   ) {}
+
+  /** Tell the student's open dialogue page how guide generation is going.
+   *  Never lets a socket problem fail the guide itself. */
+  private notify(studentId: string, documentId: string, status: string) {
+    try {
+      this.dialogueGateway.emitProcessingUpdate(studentId, { documentId, status });
+    } catch (err) {
+      this.logger.warn(`Guide status ${status} not sent: ${(err as Error).message}`);
+    }
+  }
 
   @OnEvent('student-document.processed')
   async handleDocumentProcessed(payload: { documentId: string }) {
@@ -57,6 +70,7 @@ export class StudentSourceGuideService {
       return null;
     }
 
+    this.notify(doc.studentId, documentId, 'GENERATING_GUIDE');
     try {
       // 1. Fetch first N chunks of the document
       const chunks = await this.prisma.studentRagChunk.findMany({
@@ -129,9 +143,11 @@ Return JSON with this exact structure:
       });
 
       this.logger.log(`Guide generated for document ${documentId}`);
+      this.notify(doc.studentId, documentId, 'GUIDE_READY');
       return guide;
     } catch (error) {
       this.logger.error(`Guide generation failed for document ${documentId}`, error);
+      this.notify(doc.studentId, documentId, 'GUIDE_FAILED');
       return null;
     }
   }

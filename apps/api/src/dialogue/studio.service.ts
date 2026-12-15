@@ -227,8 +227,8 @@ export class StudioService {
     const lower = text.toLowerCase();
     let score = 0;
     for (const term of terms) {
-      const matches = lower.match(new RegExp(term, 'g'));
-      if (matches) score += matches.length;
+      // Plain substring count: the hint is student text, not a regex.
+      score += lower.split(term).length - 1;
     }
     return score;
   }

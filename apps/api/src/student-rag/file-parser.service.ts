@@ -220,17 +220,30 @@ export class FileParserService {
       'You are an OCR and image analysis assistant. Extract all visible text from the image. ' +
       'Also describe any diagrams, charts, tables, or visual content. Return the text in a structured format.';
 
+    // Send the picture as an image part (Bedrock Converse image block). It
+    // used to be pasted into the prompt as base64 text, which the model
+    // cannot see as an image, so image sources came out as "no readable text".
     const userPrompt =
-      `Analyze the following base64-encoded image and extract all text content.\n\n` +
-      `Image (base64, ${mimeType}): ${base64}\n\n` +
       `File name: ${fileName}\n\n` +
       `Please extract:\n1. All visible text\n2. Description of any diagrams or charts\n3. Table content if any`;
 
     try {
-      const result = await this.llmService.callLlmForUser(teacherUserId, systemPrompt, userPrompt, {
-        feature: 'image_ocr',
-        courseId,
-      });
+      const result = await this.llmService.callLlmStructured(
+        teacherUserId,
+        {
+          systemPrompt,
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: userPrompt },
+                { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } },
+              ],
+            },
+          ],
+        },
+        { feature: 'image_ocr', courseId, modality: 'image' },
+      );
 
       return {
         text: result.content,

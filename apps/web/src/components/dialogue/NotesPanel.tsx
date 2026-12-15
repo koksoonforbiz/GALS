@@ -175,6 +175,7 @@ export function NotesPanel({
       const res = await fetch(`/api/dialogue-notes/export/${sessionId}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!res.ok) throw new Error(`export ${res.status}`);
       const text = await res.text();
       const blob = new Blob([text], { type: 'text/markdown' });
       const url = URL.createObjectURL(blob);
