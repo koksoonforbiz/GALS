@@ -86,7 +86,7 @@ test('four members in one group: editing, offline, chat, AI, paste, submission, 
     const rows = (await (await fetch('/api/enrollments/my', { headers: h })).json()) as Array<{
       course: { id: string; title: string };
     }>;
-    return rows.find((r) => r.course.title === 'Collaborative Project (Demo)')!.course.id;
+    return rows.find((r) => r.course.title === 'Collaborative Project')!.course.id;
   });
   const stamp = Date.now();
   const setup = await t.evaluate(

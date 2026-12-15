@@ -57,7 +57,7 @@ async function demoGroup(page: Page) {
     const rows = (await (await fetch('/api/enrollments/my', { headers: h })).json()) as Array<{
       course: { id: string; title: string };
     }>;
-    const courseId = rows.find((r) => r.course.title === 'Collaborative Project (Demo)')!.course.id;
+    const courseId = rows.find((r) => r.course.title === 'Collaborative Project')!.course.id;
     const home = await (await fetch(`/api/collab/courses/${courseId}/home`, { headers: h })).json();
     return { courseId, groupId: home.group.id as string };
   });

@@ -8,7 +8,7 @@ import { CollabAdminService } from './collab-admin.service';
 
 /**
  * Demo content for the collaborative project course (Prompt 3). Creates, if
- * missing: a demo teacher, the course "Collaborative Project (Demo)", two
+ * missing: a demo teacher, the course "Collaborative Project", two
  * case projects with synthetic material, milestones, 2 groups and 8 demo
  * students (demo.collab01 to 08), all through the normal code paths:
  *   - accounts through UserManagementService.bulkProvisionUsers (password
@@ -22,7 +22,7 @@ import { CollabAdminService } from './collab-admin.service';
  * console; they are never written to the repository.
  */
 
-export const DEMO_COURSE_TITLE = 'Collaborative Project (Demo)';
+export const DEMO_COURSE_TITLE = 'Collaborative Project';
 export const DEMO_TEACHER_LOGIN = 'demo.collab.teacher';
 export const DEMO_STUDENT_LOGINS = Array.from(
   { length: 8 },

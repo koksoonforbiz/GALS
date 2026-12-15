@@ -30,7 +30,7 @@ async function main() {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   try {
     const r = await seedCollabDemo(app, { actorEmail });
-    console.log(`Course: Collaborative Project (Demo)  id=${r.courseId}`);
+    console.log(`Course: Collaborative Project  id=${r.courseId}`);
     console.log(`Created: ${r.created.length ? r.created.join(', ') : 'nothing (already seeded)'}`);
     if (r.existing.length) console.log(`Already there: ${r.existing.join(', ')}`);
     if (r.credentials.length) {

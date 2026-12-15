@@ -104,7 +104,7 @@ test('demo student: password change, TOTP enrolment, then the collab course', as
       headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
     });
     const rows = (await res.json()) as Array<{ course: { id: string; title: string } }>;
-    return rows.find((r) => r.course.title === 'Collaborative Project (Demo)')?.course.id;
+    return rows.find((r) => r.course.title === 'Collaborative Project')?.course.id;
   });
   expect(courseId).toBeTruthy();
   await page.goto(`/student/courses/${courseId}`);

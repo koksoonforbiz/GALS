@@ -73,7 +73,7 @@ test('weekly goal, reflection and peer ratings in the workspace; teacher sees th
     const rows = (await (await fetch('/api/enrollments/my', { headers: h })).json()) as Array<{
       course: { id: string; title: string };
     }>;
-    return rows.find((r) => r.course.title === 'Collaborative Project (Demo)')!.course.id;
+    return rows.find((r) => r.course.title === 'Collaborative Project')!.course.id;
   });
 
   // A fresh project with a submitted-style milestone and a past-due one.
