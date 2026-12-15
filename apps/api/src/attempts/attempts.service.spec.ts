@@ -65,9 +65,9 @@ describe('AttemptsService', () => {
       prisma.assessmentQuestion.findFirst.mockResolvedValue({
         questionId: 'q1',
         question: { id: 'q1' },
-        assessment: { courseId: 'course-1' },
+        assessment: { courseId: 'course-1', isPublished: true },
       });
-      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1' });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1', status: 'ACTIVE' });
       prisma.attempt.create.mockResolvedValue({
         id: 'att-1',
         studentId,
@@ -114,7 +114,7 @@ describe('AttemptsService', () => {
         course: { id: 'course-1' },
         topic: null,
       });
-      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1' });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1', status: 'ACTIVE' });
       prisma.attempt.create.mockResolvedValue({
         id: 'att-1',
         studentId,
@@ -128,6 +128,24 @@ describe('AttemptsService', () => {
         expect.objectContaining({ where: { id: 'q1' } }),
       );
       expect(result).toEqual(expect.objectContaining({ id: 'att-1' }));
+    });
+
+    it('refuses a dropped student and a question that is not in the named assessment', async () => {
+      prisma.question.findUnique.mockResolvedValue({
+        id: 'q1',
+        courseId: 'course-1',
+        course: { id: 'course-1' },
+        topic: null,
+      });
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1', status: 'DROPPED' });
+      await expect(service.create(studentId, { questionId: 'q1' })).rejects.toThrow(
+        ForbiddenException,
+      );
+      prisma.enrollment.findUnique.mockResolvedValue({ id: 'enr-1', status: 'ACTIVE' });
+      prisma.assessmentQuestion.findFirst.mockResolvedValue(null);
+      await expect(
+        service.create(studentId, { questionId: 'q1', assessmentId: 'other-assessment' }),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('should throw NotFoundException if question not found', async () => {

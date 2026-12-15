@@ -30,6 +30,19 @@ function createConfig(dailyCapUsd?: string) {
   };
 }
 
+/** No teacher has set their own limit unless a test says so. */
+function createPrisma(teacherCapUsd?: number) {
+  return {
+    llmSpendCap: {
+      findUnique: jest.fn(async () =>
+        teacherCapUsd === undefined ? null : { dailyCapUsd: teacherCapUsd },
+      ),
+      upsert: jest.fn(async () => ({})),
+      deleteMany: jest.fn(async () => ({ count: 1 })),
+    },
+  };
+}
+
 function createSecurityEvents() {
   return { record: jest.fn() };
 }
@@ -46,6 +59,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig() as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 9999);
       await expect(service.assertNotExceeded('teacher-1')).resolves.toBeUndefined();
@@ -55,6 +69,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig() as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 2.5);
       expect(mockRedisInstance.incrbyfloat).toHaveBeenCalledWith(expect.any(String), 2.5);
@@ -66,6 +81,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 4);
       await expect(service.assertNotExceeded('teacher-1')).resolves.toBeUndefined();
@@ -75,6 +91,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 6);
       await service.recordSpend('teacher-1', 4); // total now exactly 10
@@ -88,6 +105,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 50);
       await expect(service.assertNotExceeded('teacher-2')).resolves.toBeUndefined();
@@ -97,6 +115,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 1);
       expect(mockRedisInstance.expire).toHaveBeenCalledWith(expect.any(String), 25 * 60 * 60);
@@ -106,6 +125,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 1);
       await service.recordSpend('teacher-1', 1);
@@ -116,6 +136,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('10') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 0);
       expect(mockRedisInstance.incrbyfloat).not.toHaveBeenCalled();
@@ -125,6 +146,7 @@ describe('LlmUsageQuotaService', () => {
       const service = new LlmUsageQuotaService(
         createConfig('not-a-number') as any,
         createSecurityEvents() as any,
+        createPrisma() as any,
       );
       await service.recordSpend('teacher-1', 9999);
       await expect(service.assertNotExceeded('teacher-1')).resolves.toBeUndefined();
@@ -134,7 +156,11 @@ describe('LlmUsageQuotaService', () => {
   describe('USAGE_QUOTA_EXCEEDED security-event recording', () => {
     it('records exactly once, on the spend that first crosses the cap', async () => {
       const securityEvents = createSecurityEvents();
-      const service = new LlmUsageQuotaService(createConfig('10') as any, securityEvents as any);
+      const service = new LlmUsageQuotaService(
+        createConfig('10') as any,
+        securityEvents as any,
+        createPrisma() as any,
+      );
       await service.recordSpend('teacher-1', 6); // under cap — no event
       expect(securityEvents.record).not.toHaveBeenCalled();
       await service.recordSpend('teacher-1', 5); // crosses to 11 — event fires
@@ -148,7 +174,11 @@ describe('LlmUsageQuotaService', () => {
 
     it('does not record again on further spend after already over the cap', async () => {
       const securityEvents = createSecurityEvents();
-      const service = new LlmUsageQuotaService(createConfig('10') as any, securityEvents as any);
+      const service = new LlmUsageQuotaService(
+        createConfig('10') as any,
+        securityEvents as any,
+        createPrisma() as any,
+      );
       await service.recordSpend('teacher-1', 11); // crosses immediately
       await service.recordSpend('teacher-1', 1); // still over — should NOT fire again
       expect(securityEvents.record).toHaveBeenCalledTimes(1);
@@ -156,9 +186,59 @@ describe('LlmUsageQuotaService', () => {
 
     it('never records when no cap is configured', async () => {
       const securityEvents = createSecurityEvents();
-      const service = new LlmUsageQuotaService(createConfig() as any, securityEvents as any);
+      const service = new LlmUsageQuotaService(
+        createConfig() as any,
+        securityEvents as any,
+        createPrisma() as any,
+      );
       await service.recordSpend('teacher-1', 9999);
       expect(securityEvents.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('teacher-set daily limit', () => {
+    it('blocks at the teacher limit when no server cap is set', async () => {
+      const service = new LlmUsageQuotaService(
+        createConfig() as any,
+        createSecurityEvents() as any,
+        createPrisma(2) as any,
+      );
+      await service.recordSpend('teacher-1', 2.5);
+      await expect(service.assertNotExceeded('teacher-1')).rejects.toBeInstanceOf(HttpException);
+    });
+
+    it('applies the lower of the teacher limit and the server cap', async () => {
+      const service = new LlmUsageQuotaService(
+        createConfig('3') as any,
+        createSecurityEvents() as any,
+        createPrisma(50) as any,
+      );
+      await service.recordSpend('teacher-1', 3.5);
+      await expect(service.assertNotExceeded('teacher-1')).rejects.toBeInstanceOf(HttpException);
+      const status = await service.status('teacher-1');
+      expect(status).toMatchObject({ teacherCapUsd: 50, serverCapUsd: 3, effectiveCapUsd: 3 });
+      expect(status.spentTodayUsd).toBeCloseTo(3.5);
+    });
+
+    it('saves, clears and re-reads the limit (no stale cache after a change)', async () => {
+      const prisma = createPrisma(5);
+      const service = new LlmUsageQuotaService(
+        createConfig() as any,
+        createSecurityEvents() as any,
+        prisma as any,
+      );
+      expect(await service.teacherCapUsd('teacher-1')).toBe(5);
+      await service.setTeacherCapUsd('teacher-1', 8);
+      expect(prisma.llmSpendCap.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ create: { userId: 'teacher-1', dailyCapUsd: 8 } }),
+      );
+      await service.setTeacherCapUsd('teacher-1', null);
+      expect(prisma.llmSpendCap.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 'teacher-1' },
+      });
+      expect(prisma.llmSpendCap.findUnique).toHaveBeenCalledTimes(1);
+      await service.teacherCapUsd('teacher-1');
+      expect(prisma.llmSpendCap.findUnique).toHaveBeenCalledTimes(2);
     });
   });
 });

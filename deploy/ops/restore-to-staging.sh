@@ -58,13 +58,26 @@ while IFS=$'\t' read -r key want; do
   if [ "$got" = "$want" ]; then echo "OK   $t $got"; else echo "DIFF $t backup=$want restored=$got"; fail=1; fi
 done <"$base-counts.tsv"
 
-echo "== minio archive"
-entries=$(gunzip -c "$base-minio.tar.gz" | tar -tf - | wc -l)
-echo "archive entries: $entries"
-if [ "$with_minio" = 1 ]; then
-  S up -d --no-build minio </dev/null
-  gunzip -c "$base-minio.tar.gz" | S exec -T minio sh -c 'tar -C /data -xf -'
-  echo "minio data restored into staging"
+if [ -f "$base-minio.snapshot" ]; then
+  # Incremental snapshot (backup.sh since 15 Dec 2026): a full directory tree.
+  snap="$(cat "$base-minio.snapshot")"
+  echo "== minio snapshot $snap"
+  [ -d "$snap" ] || { echo "snapshot missing: $snap" >&2; exit 2; }
+  echo "snapshot files: $(find "$snap" -type f | wc -l)"
+  if [ "$with_minio" = 1 ]; then
+    S up -d --no-build minio </dev/null
+    tar -C "$snap" -cf - . | S exec -T minio sh -c 'tar -C /data -xf -'
+    echo "minio data restored into staging"
+  fi
+else
+  echo "== minio archive"
+  entries=$(gunzip -c "$base-minio.tar.gz" | tar -tf - | wc -l)
+  echo "archive entries: $entries"
+  if [ "$with_minio" = 1 ]; then
+    S up -d --no-build minio </dev/null
+    gunzip -c "$base-minio.tar.gz" | S exec -T minio sh -c 'tar -C /data -xf -'
+    echo "minio data restored into staging"
+  fi
 fi
 
 [ "$fail" = 0 ] && echo "restore check passed" || { echo "restore check FAILED" >&2; exit 2; }

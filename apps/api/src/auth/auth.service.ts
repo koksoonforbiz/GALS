@@ -19,6 +19,7 @@ import { SecurityEventService } from './security-event.service';
 import { PasswordHistoryService } from './password-history.service';
 import { mustChangePassword } from './password-lifecycle.util';
 import { MfaPolicyService } from './mfa-policy.service';
+import { AuthSessionService } from './auth-session.service';
 import type { CreateUser, Login, UserRole, TwoFactorMethod } from '@ats/shared';
 import { meetsPasswordPolicy } from '@ats/shared';
 
@@ -86,6 +87,7 @@ export class AuthService {
     private readonly securityEvents: SecurityEventService,
     private readonly passwordHistory: PasswordHistoryService,
     private readonly mfaPolicy: MfaPolicyService,
+    private readonly authSessions: AuthSessionService,
   ) {}
 
   async register(dto: CreateUser): Promise<AuthResponse> {
@@ -120,7 +122,7 @@ export class AuthService {
       },
     });
 
-    const token = this.signToken(user);
+    const token = this.signToken(user, await this.authSessions.open(user));
 
     return {
       accessToken: token,
@@ -466,6 +468,7 @@ export class AuthService {
     userId: string,
     currentPassword: string,
     newPassword: string,
+    currentSid?: string,
   ): Promise<void> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
@@ -501,6 +504,8 @@ export class AuthService {
       },
     });
     await this.passwordHistory.recordReplaced(userId, user.passwordHash);
+    // Sessions on other devices end; the one that made the change stays.
+    await this.authSessions.endAllForUser(userId, 'password_changed', currentSid);
     this.logger.log(`Password changed (self-service): userId=${userId}`);
   }
 
@@ -513,15 +518,25 @@ export class AuthService {
     await this.mailer.sendOtpEmail(user.email, code);
   }
 
-  async logout(sessionId: string): Promise<void> {
-    await this.sessionService.closeSession(sessionId);
+  /** Ends the sign-in session behind this token, and the learning session if one is named. */
+  async logout(userId: string, sid: string | undefined, sessionId?: string): Promise<void> {
+    await this.authSessions.end(sid, userId, 'signed_out');
+    // Only the caller's own learning session; another id is ignored.
+    if (sessionId) {
+      const own = await this.sessionService
+        .assertOwnsSession(sessionId, userId)
+        .then(() => true)
+        .catch(() => false);
+      if (own) await this.sessionService.closeSession(sessionId);
+    }
   }
 
   private async issueSession(
     user: UserWithoutPassword,
     requestMeta?: { ip?: string; userAgent?: string },
   ): Promise<AuthResponse> {
-    const token = this.signToken(user);
+    const sid = await this.authSessions.open(user, requestMeta);
+    const token = this.signToken(user, sid);
 
     const sessionId = await this.sessionService.openSession({
       userId: user.id,
@@ -549,11 +564,13 @@ export class AuthService {
     };
   }
 
-  private signToken(user: { id: string; email: string; role: UserRole }): string {
+  private signToken(user: { id: string; email: string; role: UserRole }, sid: string): string {
     const payload = {
       sub: user.id,
       email: user.email,
       role: user.role,
+      // auth_session row id: JwtStrategy/WsAuthService refuse the token once it is ended.
+      sid,
     };
 
     return this.jwtService.sign(payload);

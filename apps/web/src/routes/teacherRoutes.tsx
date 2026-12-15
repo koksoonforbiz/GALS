@@ -31,9 +31,18 @@ import { AnnouncementsPage } from '../pages/teacher/AnnouncementsPage';
 const StaffCollabWorkspace = lazy(() => import('../pages/teacher/collab/StaffCollabWorkspace'));
 // A group's dashboard: contribution, thinking process, actions, sequences. Own lazy chunk.
 const GroupDashboard = lazy(() => import('../pages/teacher/collab/GroupDashboard'));
+// "Server not backed up for 3 days" banner on every staff page. Own lazy chunk.
+const BackupReminder = lazy(() => import('../components/teacher/BackupReminder'));
 
 function staff(page: ReactNode): ReactNode {
-  return <RoleRoute allowedRoles={['teacher', 'admin']}>{page}</RoleRoute>;
+  return (
+    <RoleRoute allowedRoles={['teacher', 'admin']}>
+      <Suspense fallback={null}>
+        <BackupReminder />
+      </Suspense>
+      {page}
+    </RoleRoute>
+  );
 }
 
 export const teacherRoutes: RouteObject[] = [

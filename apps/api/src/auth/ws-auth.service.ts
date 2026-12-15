@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma';
 import { SecurityEventService } from './security-event.service';
 import { mustChangePassword } from './password-lifecycle.util';
 import { MfaPolicyService } from './mfa-policy.service';
+import { AuthSessionService } from './auth-session.service';
 import { requestDoor } from '../common/door/door.decorator';
 
 export interface WsUser {
@@ -51,6 +52,7 @@ export class WsAuthService {
     private readonly prisma: PrismaService,
     private readonly securityEvents: SecurityEventService,
     private readonly mfaPolicy: MfaPolicyService,
+    private readonly authSessions: AuthSessionService,
   ) {}
 
   middleware(opts: WsAuthOptions): (socket: Socket, next: WsNext) => void {
@@ -96,9 +98,9 @@ export class WsAuthService {
     const token = extractToken(socket);
     if (!token) throw new Error('Unauthorized: missing token');
 
-    let payload: { sub?: string };
+    let payload: { sub?: string; sid?: string };
     try {
-      payload = await this.jwt.verifyAsync<{ sub?: string }>(token);
+      payload = await this.jwt.verifyAsync<{ sub?: string; sid?: string }>(token);
     } catch {
       throw new Error('Unauthorized: invalid token');
     }
@@ -120,6 +122,11 @@ export class WsAuthService {
     if (!user.isActive) {
       this.securityEvents.record({ type: 'DEACTIVATED_TOKEN_REUSE', userId: user.id });
       throw new Error('Unauthorized: account deactivated');
+    }
+    try {
+      await this.authSessions.assertActive(payload.sid, user.id);
+    } catch {
+      throw new Error('Unauthorized: session ended');
     }
     if (mustChangePassword(user)) throw new Error('Unauthorized: password change required');
     // Checklist item 12 — same gate RolesGuard applies to HTTP routes.

@@ -56,6 +56,12 @@ function createMockPasswordHistory() {
 // the default (unset) configuration.
 const mfaPolicy = { requiredRoles: new Set(), mustEnrol: jest.fn().mockReturnValue(false) };
 
+const authSessions = {
+  open: jest.fn(async () => 'sid-1'),
+  end: jest.fn(async () => undefined),
+  endAllForUser: jest.fn(async () => 0),
+};
+
 describe('AuthService.login', () => {
   let prisma: ReturnType<typeof createMockPrisma>;
   let jwtService: ReturnType<typeof createMockJwtService>;
@@ -90,6 +96,7 @@ describe('AuthService.login', () => {
       securityEvents as any,
       passwordHistory as any,
       mfaPolicy as any,
+      authSessions as any,
     );
   });
 
@@ -267,6 +274,7 @@ describe('AuthService.verifyTwoFactor', () => {
       securityEvents as any,
       passwordHistory as any,
       mfaPolicy as any,
+      authSessions as any,
     );
   });
 
@@ -377,6 +385,7 @@ describe('AuthService.changePassword', () => {
       securityEvents as any,
       passwordHistory as any,
       mfaPolicy as any,
+      authSessions as any,
     );
     (bcrypt.hash as jest.Mock).mockResolvedValue('new-hashed-password');
   });

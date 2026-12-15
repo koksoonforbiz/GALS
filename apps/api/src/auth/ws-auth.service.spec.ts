@@ -24,6 +24,7 @@ function createService(user: Record<string, unknown> | null = ACTIVE_STUDENT) {
     prisma as any,
     securityEvents as any,
     { mustEnrol: () => false } as any,
+    { assertActive: jest.fn(async () => undefined) } as any,
   );
   return { service, jwt, prisma, securityEvents };
 }

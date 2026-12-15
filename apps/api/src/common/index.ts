@@ -8,3 +8,5 @@ export { resolveEncryptionSecret } from './encryption-key';
 export { DoorGuard, PublicDoor, PrivateDoor, requestDoor, DOOR_KEY, DOOR_HEADER } from './door';
 export type { RequestDoor, DoorPolicy } from './door';
 export { TelemetryRateGuard, TELEMETRY_LIMIT_PER_MIN } from './telemetry-rate.guard';
+export { withoutAnswerKey } from './answer-key';
+export { canReadCourse, assertCanReadCourse, assertUserCanReadCourse } from './course-access';

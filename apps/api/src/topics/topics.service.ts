@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma';
 import type { CreateTopic, UpdateTopic } from '@ats/shared';
+import { assertCanReadCourse, type CourseReader } from '../common/course-access';
+import { withoutAnswerKey } from '../common/answer-key';
 
 @Injectable()
 export class TopicsService {
@@ -26,6 +28,24 @@ export class TopicsService {
         _count: { select: { questions: true } },
       },
     });
+  }
+
+  /** GET /topics?courseId=: only for a course the caller may read. */
+  async findByCourseFor(courseId: string, user: CourseReader) {
+    await assertCanReadCourse(this.prisma, user, courseId);
+    return this.findByCourse(courseId);
+  }
+
+  /**
+   * GET /topics/:id: only for a course the caller may read; students get the
+   * questions without answer keys (they never need this route in the app).
+   */
+  async findOneFor(id: string, user: CourseReader) {
+    const topic = await this.findOne(id).catch(() => null);
+    if (!topic) throw new NotFoundException(`Topic ${id} not found`);
+    await assertCanReadCourse(this.prisma, user, topic.courseId, `Topic ${id}`);
+    if (user.role !== 'student') return topic;
+    return { ...topic, questions: topic.questions.map((q) => withoutAnswerKey(q)) };
   }
 
   async findByCourse(courseId: string) {

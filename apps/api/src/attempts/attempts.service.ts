@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma';
 import { EventBusService } from '../event-bus';
 import { ActivityLogService, ActivityAction } from '../activity-log';
 import { EventTopics } from '@ats/shared';
+import { withoutAnswerKey } from '../common/answer-key';
 import type {
   CreateAttempt,
   SubmitAttempt,
@@ -61,7 +62,7 @@ export class AttemptsService {
         },
       });
 
-      if (!enrollment) {
+      if (enrollment?.status !== 'ACTIVE' || !assessmentQuestion.assessment.isPublished) {
         throw new ForbiddenException('You must be enrolled in the course to start an attempt');
       }
 
@@ -89,7 +90,8 @@ export class AttemptsService {
         });
       }
 
-      return attempt;
+      // In progress: the student gets the question without its answer key.
+      return { ...attempt, question: withoutAnswerKey(attempt.question) };
     }
 
     // If questionId is provided directly
@@ -106,17 +108,32 @@ export class AttemptsService {
         throw new NotFoundException(`Question ${dto.questionId} not found`);
       }
 
-      // Determine courseId from question's course or topic's course
+      // Determine courseId from question's course or topic's course. A
+      // question with no course belongs to no one's class: refused.
       const courseId = question.courseId || question.topic?.course?.id;
-      if (courseId) {
-        const enrollment = await this.prisma.enrollment.findUnique({
+      if (!courseId) {
+        throw new ForbiddenException('You must be enrolled in the course to start an attempt');
+      }
+      const enrollment = await this.prisma.enrollment.findUnique({
+        where: {
+          studentId_courseId: { studentId, courseId },
+        },
+      });
+      if (enrollment?.status !== 'ACTIVE') {
+        throw new ForbiddenException('You must be enrolled in the course to start an attempt');
+      }
+      // A named assessment must be published and contain this question.
+      if (dto.assessmentId) {
+        const inAssessment = await this.prisma.assessmentQuestion.findFirst({
           where: {
-            studentId_courseId: { studentId, courseId },
+            assessmentId: dto.assessmentId,
+            questionId: dto.questionId,
+            assessment: { isPublished: true, courseId },
           },
+          select: { id: true },
         });
-
-        if (!enrollment) {
-          throw new ForbiddenException('You must be enrolled in the course to start an attempt');
+        if (!inAssessment) {
+          throw new ForbiddenException('This question is not part of that assessment');
         }
       }
 
@@ -144,7 +161,8 @@ export class AttemptsService {
         });
       }
 
-      return attempt;
+      // In progress: the student gets the question without its answer key.
+      return { ...attempt, question: withoutAnswerKey(attempt.question) };
     }
 
     throw new BadRequestException('Either assessmentId or questionId must be provided');
@@ -185,12 +203,37 @@ export class AttemptsService {
     });
   }
 
+  /**
+   * GET /attempts/:id for a signed-in user. A student sees only their own
+   * attempt, and no answer key while it is still in progress; a teacher only
+   * attempts in their own courses; an admin any. Anything else is a 404, so
+   * the response does not confirm that the id exists.
+   */
+  async findOneFor(id: string, user: { id: string; role: string }) {
+    const attempt = await this.findOne(id).catch(() => null);
+    const allowed =
+      attempt !== null &&
+      (user.role === 'admin' ||
+        (user.role === 'student' && attempt.studentId === user.id) ||
+        (user.role === 'teacher' &&
+          (attempt.question.course?.teacherId ?? attempt.question.topic?.course?.teacherId) ===
+            user.id));
+    if (!attempt || !allowed) {
+      throw new NotFoundException(`Attempt ${id} not found`);
+    }
+    if (user.role === 'student' && attempt.status === 'in_progress') {
+      return { ...attempt, question: withoutAnswerKey(attempt.question) };
+    }
+    return attempt;
+  }
+
   async findOne(id: string) {
     const attempt = await this.prisma.attempt.findUnique({
       where: { id },
       include: {
         question: {
           include: {
+            course: { select: { id: true, teacherId: true } },
             topic: {
               include: {
                 course: { select: { id: true, title: true, teacherId: true } },

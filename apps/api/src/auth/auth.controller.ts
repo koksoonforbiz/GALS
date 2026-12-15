@@ -71,8 +71,13 @@ export class AuthController {
 
   @Post('logout')
   @UseGuards(JwtAuthGuard)
-  async logout(@Body() body: { sessionId: string }) {
-    return this.authService.logout(body.sessionId);
+  async logout(
+    @Body() body: { sessionId?: string } | undefined,
+    @Request() req: { user: RequestUser & { sid?: string } },
+  ) {
+    const sessionId = typeof body?.sessionId === 'string' ? body.sessionId : undefined;
+    await this.authService.logout(req.user.id, req.user.sid, sessionId);
+    return { signedOut: true };
   }
 
   @Post('2fa/verify')
@@ -141,18 +146,27 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: 60000 } })
   @UseGuards(JwtAuthGuard)
   @UsePipes(new ZodValidationPipe(ChangePasswordSchema))
-  async changePassword(@Body() dto: ChangePassword, @Request() req: { user: RequestUser }) {
-    await this.authService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
+  async changePassword(
+    @Body() dto: ChangePassword,
+    @Request() req: { user: RequestUser & { sid?: string } },
+  ) {
+    await this.authService.changePassword(
+      req.user.id,
+      dto.currentPassword,
+      dto.newPassword,
+      req.user.sid,
+    );
     return { changed: true };
   }
 
   @Get('me')
   @SkipThrottle()
   @UseGuards(JwtAuthGuard)
-  async getMe(@Request() req: { user: RequestUser }) {
+  async getMe(@Request() req: { user: RequestUser & { sid?: string } }) {
     const {
       isTemporaryPassword: _isTemporaryPassword,
       passwordChangedAt: _passwordChangedAt,
+      sid: _sid,
       ...safe
     } = req.user;
     return {

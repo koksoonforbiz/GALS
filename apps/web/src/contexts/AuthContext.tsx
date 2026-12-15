@@ -308,8 +308,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // (either just below, in logout(), or earlier by the caller).
   const finishLogout = useCallback(() => {
     clearActivitySession();
-    // Delay token removal so in-flight biometric flushes can still authenticate
+    // Delay token removal so in-flight biometric flushes can still authenticate,
+    // then end the session on the server so the token stops working everywhere.
     setTimeout(() => {
+      const token = localStorage.getItem('token');
+      if (token) {
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: '{}',
+          keepalive: true,
+        }).catch(() => {});
+      }
       localStorage.removeItem('token');
       localStorage.removeItem('user');
     }, 2000);

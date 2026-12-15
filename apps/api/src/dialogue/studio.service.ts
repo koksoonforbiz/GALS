@@ -78,12 +78,14 @@ export class StudioService {
       });
       if (!session) throw new NotFoundException('Session not found');
       if (session.studentId !== studentId) throw new ForbiddenException('Not your session');
+      // The AI call is billed to courseId's teacher: it must be this session's course.
+      if (session.courseId !== courseId) throw new ForbiddenException('Not your session');
     } else {
       // Find or create a default session for this student+course
       const enrollment = await this.prisma.enrollment.findUnique({
         where: { studentId_courseId: { studentId, courseId } },
       });
-      if (!enrollment) throw new ForbiddenException('Not enrolled');
+      if (enrollment?.status !== 'ACTIVE') throw new ForbiddenException('Not enrolled');
 
       const session = await this.prisma.dialogueSession.create({
         data: {

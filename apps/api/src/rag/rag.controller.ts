@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Delete,
   Param,
   Body,
@@ -21,6 +22,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RagService } from './rag.service';
 import { LlmService } from './llm.service';
 import { MalwareScanService } from './shared/malware-scan.service';
+import { LlmUsageQuotaService } from './llm-usage-quota.service';
 
 interface RequestUser {
   id: string;
@@ -36,6 +38,7 @@ export class RagController {
     private readonly ragService: RagService,
     private readonly llmService: LlmService,
     private readonly malwareScanService: MalwareScanService,
+    private readonly usageQuota: LlmUsageQuotaService,
   ) {}
 
   // ─── Document Management ────────────────────────────────
@@ -286,6 +289,39 @@ export class RagController {
   @Roles('teacher', 'admin')
   async removeLlmSettings(@Request() req: { user: RequestUser }) {
     return this.llmService.removeApiKey(req.user.id);
+  }
+
+  // ─── Daily AI spending limit (teacher-set) ─────────────
+  //
+  // The teacher's own limit for AI calls billed to their key or account
+  // (their students' AI use included). The server-wide
+  // LLM_DAILY_COST_CAP_USD, when set, stays the ceiling.
+
+  @Get('llm-settings/daily-cap')
+  @Roles('teacher', 'admin')
+  async getDailyCap(@Request() req: { user: RequestUser }) {
+    return this.usageQuota.status(req.user.id);
+  }
+
+  @Put('llm-settings/daily-cap')
+  @Roles('teacher', 'admin')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  async setDailyCap(
+    @Request() req: { user: RequestUser },
+    @Body() body: { dailyCapUsd?: number | null },
+  ) {
+    const raw = body?.dailyCapUsd;
+    if (raw === null || raw === undefined) {
+      await this.usageQuota.setTeacherCapUsd(req.user.id, null);
+    } else {
+      if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0.5 || raw > 10_000) {
+        throw new BadRequestException(
+          'Enter a daily limit between $0.50 and $10,000, or leave it empty for none.',
+        );
+      }
+      await this.usageQuota.setTeacherCapUsd(req.user.id, Math.round(raw * 100) / 100);
+    }
+    return this.usageQuota.status(req.user.id);
   }
 
   // ─── Cohere Rerank Key (Stage 04 — separate vendor) ────────

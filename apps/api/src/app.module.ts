@@ -54,6 +54,7 @@ import { StudyNotesModule } from './study-notes/study-notes.module';
 import { CourseProgressModule } from './course-progress/course-progress.module';
 import { CourseFlagsModule } from './course-flags/course-flags.module';
 import { AnnouncementsModule } from './announcements/announcements.module';
+import { OpsModule } from './ops/ops.module';
 import { CollabModule } from './collab/collab.module';
 import { HealthController } from './health.controller';
 import { ThrottlerRedisStorage } from './common/throttle-redis.storage';
@@ -125,6 +126,7 @@ import { ThrottlerRedisStorage } from './common/throttle-redis.storage';
     CourseProgressModule,
     CourseFlagsModule,
     AnnouncementsModule,
+    OpsModule,
     // Collaborative project course: every route 404 unless COLLAB_ENABLED=true.
     CollabModule,
   ],

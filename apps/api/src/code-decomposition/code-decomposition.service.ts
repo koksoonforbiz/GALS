@@ -1,3 +1,4 @@
+import { assertUserCanReadCourse } from '../common/course-access';
 import {
   Injectable,
   NotFoundException,
@@ -244,6 +245,8 @@ export class CodeDecompositionService {
     if (!dto.courseId) {
       throw new BadRequestException('courseId is required');
     }
+    // The AI call is billed to this course's teacher: enrolled students only.
+    await assertUserCanReadCourse(this.prisma, userId, dto.courseId);
 
     const teacherId = await this.getCourseTeacherIdWithApiKey(dto.courseId);
 

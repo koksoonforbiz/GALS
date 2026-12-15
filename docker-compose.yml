@@ -9,7 +9,7 @@ services:
     environment:
       NODE_ENV: development
       PORT: "3000"
-      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
+      DATABASE_URL: postgresql://${APP_DB_USER:-${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required — set it in your root .env}
       # Optional — checklist item 4. Leave unset to keep today's
@@ -95,7 +95,7 @@ services:
     environment:
       ENVIRONMENT: development
       PORT: "8000"
-      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
+      DATABASE_URL: postgresql://${APP_DB_USER:-${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
       REDIS_URL: redis://redis:6379
       BLOB_STORAGE_ENDPOINT: http://minio:9000
       BLOB_STORAGE_BUCKET: ${BLOB_STORAGE_BUCKET:-ats-blobs}
@@ -151,7 +151,7 @@ services:
       dockerfile: Dockerfile
     environment:
       REDIS_URL: redis://redis:6379
-      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
+      DATABASE_URL: postgresql://${APP_DB_USER:-${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
       MINIO_ENDPOINT: minio
       MINIO_PORT: "9000"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required — set it in your root .env}
@@ -180,7 +180,7 @@ services:
       dockerfile: Dockerfile
     environment:
       REDIS_URL: redis://redis:6379
-      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
+      DATABASE_URL: postgresql://${APP_DB_USER:-${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required — set it in your root .env}
       MINIO_ENDPOINT: minio
       MINIO_PORT: "9000"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required — set it in your root .env}
@@ -220,11 +220,14 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required — set it in your root .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required — set it in your root .env}
       POSTGRES_DB: ${POSTGRES_DB:-ats_db}
-      # Optional — checklist item 8 (least-privilege DB role). Leave
-      # unset to keep today's behaviour (containers connect as the
-      # POSTGRES_USER superuser). Set it and see
-      # infra/postgres-init/01-create-app-role.sh for how to actually
-      # switch DATABASE_URL over to the scoped `ats_app` role it creates.
+      # Least-privilege app account (pen-test hardening, 15 December 2026):
+      # with APP_DB_USER/APP_DB_PASSWORD set in .env, the api, workers and
+      # collab connect as that account, which can read and write rows only
+      # (infra/postgres-init/02-create-dml-role.sh). Migrations still run as
+      # POSTGRES_USER via deploy/scripts/migrate.sh. Unset = owner account.
+      APP_DB_USER: ${APP_DB_USER:-}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+      # Older, unused option (an app role that owns the schema): see 01-create-app-role.sh.
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-}
     ports:
       - "${POSTGRES_PORT:-5432}:5432"

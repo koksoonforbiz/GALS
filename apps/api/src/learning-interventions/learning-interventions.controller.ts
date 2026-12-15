@@ -206,13 +206,19 @@ export class LearningInterventionsController {
   // ─── Stepwise Learning ─────────────────────────────────
 
   @Post('stepwise-learning/course-check')
-  checkStepwiseCourseType(@Body() dto: StepwiseCourseCheckDto) {
-    return this.service.checkCodingCourse(dto);
+  checkStepwiseCourseType(
+    @Request() req: { user: RequestUser },
+    @Body() dto: StepwiseCourseCheckDto,
+  ) {
+    return this.service.checkCodingCourse(req.user.id, dto);
   }
 
   @Post('stepwise-learning/generate-code-question')
-  generateStepwiseCodeQuestion(@Body() dto: GenerateStepwiseCodeQuestionDto) {
-    return this.service.generateStepwiseCodeQuestion(dto);
+  generateStepwiseCodeQuestion(
+    @Request() req: { user: RequestUser },
+    @Body() dto: GenerateStepwiseCodeQuestionDto,
+  ) {
+    return this.service.generateStepwiseCodeQuestion(req.user.id, dto);
   }
 
   @Post('stepwise-learning/generate')

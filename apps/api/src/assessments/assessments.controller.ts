@@ -47,7 +47,7 @@ export class AssessmentsController {
   @PublicDoor()
   findAll(@Request() req: { user: RequestUser }, @Query('courseId') courseId?: string) {
     if (courseId) {
-      return this.assessmentsService.findByCourse(courseId);
+      return this.assessmentsService.findByCourseFor(courseId, req.user);
     }
     return this.assessmentsService.findAllForTeacher(req.user.id);
   }
@@ -61,8 +61,8 @@ export class AssessmentsController {
   @Get(':id')
   // Two-door: BOTH — see docs/two-door/api-classification.md.
   @PublicDoor()
-  findOne(@Param('id') id: string) {
-    return this.assessmentsService.findOne(id);
+  findOne(@Request() req: { user: RequestUser }, @Param('id') id: string) {
+    return this.assessmentsService.findOneFor(id, req.user);
   }
 
   @Patch(':id')

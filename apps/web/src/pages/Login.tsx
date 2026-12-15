@@ -28,6 +28,9 @@ export function Login() {
     cancelTwoFactor,
   } = useAuth();
   const navigate = useNavigate();
+  // Set by lib/api.ts when a newer sign-in on another device ended this one.
+  const endedElsewhere =
+    new URLSearchParams(window.location.search).get('ended') === 'other-device';
   // Two-door split: where this role lands on THIS door, or null if the
   // door doesn't serve the role (a teacher on the public student door).
   const homePath = useHomePath(user?.role);
@@ -200,6 +203,14 @@ export function Login() {
         </div>
 
         <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+          {endedElsewhere && !error && (
+            <div
+              role="status"
+              className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded"
+            >
+              You were signed out because your account signed in on another device.
+            </div>
+          )}
           {error && (
             <div
               role="alert"

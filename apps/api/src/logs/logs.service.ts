@@ -3,6 +3,7 @@ import {
   BadRequestException,
   InternalServerErrorException,
   Logger,
+  ForbiddenException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
@@ -63,6 +64,29 @@ import type { SyncAnchorDto } from './dto/sync-anchor.dto';
 export class LogsService {
   private readonly logger = new Logger(LogsService.name);
   constructor(private readonly prisma: PrismaService) {}
+
+  /** user:session pairs already checked, with expiry (telemetry is frequent). */
+  private readonly checkedSessions = new Map<string, number>();
+
+  /**
+   * Refuses rows filed under someone else's session (pen-test fix, 15 December
+   * 2026). A session id the server does not know is still accepted, so no
+   * capture is lost; one that exists must belong to the caller.
+   */
+  async assertNotOthersSession(userId: string, sessionId: string | undefined): Promise<void> {
+    if (!sessionId) return;
+    const key = `${userId}:${sessionId}`;
+    const until = this.checkedSessions.get(key);
+    if (until && until > Date.now()) return;
+    const session = await this.prisma.studentSession
+      .findUnique({ where: { id: sessionId }, select: { userId: true } })
+      .catch(() => null);
+    if (session && session.userId !== userId) {
+      throw new ForbiddenException('sessionId does not belong to the signed-in user');
+    }
+    if (this.checkedSessions.size > 5000) this.checkedSessions.clear();
+    this.checkedSessions.set(key, Date.now() + 10 * 60_000);
+  }
   private static readonly MAX_REPLAY_BIOMETRIC_FRAMES = 50000;
 
   /**

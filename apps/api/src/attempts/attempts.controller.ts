@@ -57,8 +57,8 @@ export class AttemptsController {
   @Get(':id')
   // Two-door: a student reads their own attempt (BOTH) — see docs/two-door/api-classification.md.
   @PublicDoor()
-  findOne(@Param('id') id: string) {
-    return this.attemptsService.findOne(id);
+  findOne(@Request() req: { user: RequestUser }, @Param('id') id: string) {
+    return this.attemptsService.findOneFor(id, req.user);
   }
 
   @Patch(':id')

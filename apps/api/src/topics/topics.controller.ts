@@ -37,15 +37,15 @@ export class TopicsController {
   @Get()
   // Two-door: read-only topic access is BOTH — see docs/two-door/api-classification.md.
   @PublicDoor()
-  findByCourse(@Query('courseId') courseId: string) {
-    return this.topicsService.findByCourse(courseId);
+  findByCourse(@Request() req: { user: RequestUser }, @Query('courseId') courseId: string) {
+    return this.topicsService.findByCourseFor(courseId, req.user);
   }
 
   @Get(':id')
   // Two-door: BOTH — see docs/two-door/api-classification.md.
   @PublicDoor()
-  findOne(@Param('id') id: string) {
-    return this.topicsService.findOne(id);
+  findOne(@Request() req: { user: RequestUser }, @Param('id') id: string) {
+    return this.topicsService.findOneFor(id, req.user);
   }
 
   @Patch(':id')

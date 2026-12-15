@@ -153,4 +153,48 @@ describe('Auth Integration', () => {
         .expect(401);
     });
   });
+
+  describe('sign-in sessions (sign-out and one device at a time)', () => {
+    async function registerStudent(email: string) {
+      await request(app.getHttpServer()).post('/api/auth/register').send({
+        email,
+        password: TEST_PASSWORD,
+        termsAccepted: true,
+        name: 'Session User',
+        role: 'student',
+      });
+    }
+    const signIn = async (email: string) =>
+      (
+        await request(app.getHttpServer())
+          .post('/api/auth/login')
+          .send({ email, password: TEST_PASSWORD })
+          .expect(201)
+      ).body.accessToken as string;
+    const me = (token: string) =>
+      request(app.getHttpServer()).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+
+    it('a signed-out token stops working at once', async () => {
+      await registerStudent('signout@example.com');
+      const token = await signIn('signout@example.com');
+      await me(token).expect(200);
+      await request(app.getHttpServer())
+        .post('/api/auth/logout')
+        .set('Authorization', `Bearer ${token}`)
+        .send({})
+        .expect(201);
+      const res = await me(token).expect(401);
+      expect(res.body.code).toBe('SESSION_ENDED');
+    });
+
+    it("a student's new sign-in ends the session on the other device", async () => {
+      await registerStudent('twodevices@example.com');
+      const first = await signIn('twodevices@example.com');
+      const second = await signIn('twodevices@example.com');
+      const res = await me(first).expect(401);
+      expect(res.body.code).toBe('SESSION_REPLACED');
+      await me(second).expect(200);
+      expect((await me(second)).body).not.toHaveProperty('sid');
+    });
+  });
 });

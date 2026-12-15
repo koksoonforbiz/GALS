@@ -652,23 +652,26 @@ Added 2026-10-22 (EF assessment Phases 6–7). Staff only; never in the student 
 
 ### RagController (`rag/rag.controller.ts`)
 
-| Method | Path                                  | @Roles        | Guards                  | Door        | Note                            |
-| ------ | ------------------------------------- | ------------- | ----------------------- | ----------- | ------------------------------- |
-| GET    | `/api/courses/:courseId/documents`    | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| DELETE | `/api/documents/:documentId`          | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/documents/:documentId/rechunk`  | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/courses/:courseId/rag/query`    | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/courses/:courseId/rag/generate` | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| GET    | `/api/courses/:courseId/drafts`       | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| GET    | `/api/drafts/:draftId`                | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/drafts/:draftId/approve`        | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/drafts/:draftId/reject`         | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| GET    | `/api/courses/:courseId/llm-logs`     | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| GET    | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| DELETE | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| POST   | `/api/llm-settings/cohere`            | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
-| DELETE | `/api/llm-settings/cohere`            | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin). |
+| Method | Path                                  | @Roles        | Guards                  | Door        | Note                                                                      |
+| ------ | ------------------------------------- | ------------- | ----------------------- | ----------- | ------------------------------------------------------------------------- |
+| GET    | `/api/courses/:courseId/documents`    | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| DELETE | `/api/documents/:documentId`          | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/documents/:documentId/rechunk`  | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/courses/:courseId/rag/query`    | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/courses/:courseId/rag/generate` | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| GET    | `/api/courses/:courseId/drafts`       | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| GET    | `/api/drafts/:draftId`                | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/drafts/:draftId/approve`        | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/drafts/:draftId/reject`         | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| GET    | `/api/courses/:courseId/llm-logs`     | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| GET    | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| DELETE | `/api/llm-settings`                   | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| POST   | `/api/llm-settings/cohere`            | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| DELETE | `/api/llm-settings/cohere`            | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Explicit @Roles(teacher/admin).                                           |
+| GET    | `/api/llm-settings/daily-cap`         | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Teacher's own daily AI limit and today's spend.                           |
+| PUT    | `/api/llm-settings/daily-cap`         | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Sets or clears the teacher's own daily AI limit.                          |
+| GET    | `/api/ops/backup-status`              | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | When the server was last backed up (staff reminder banner). @PrivateDoor. |
 
 ### RecordingController (`recording/recording.controller.ts`)
 

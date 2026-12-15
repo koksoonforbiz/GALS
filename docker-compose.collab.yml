@@ -25,7 +25,7 @@ services:
       COLLAB_ENABLED: ${COLLAB_ENABLED:-false}
       PORT: "4100"
       # Same database as the api; apps/collab writes only collab_ tables.
-      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      DATABASE_URL: postgresql://${APP_DB_USER:-${POSTGRES_USER:?POSTGRES_USER is required}}:${APP_DB_PASSWORD:-${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
       COLLAB_TICKET_SECRET: ${COLLAB_TICKET_SECRET:-}
       # Optional: Socket.IO Redis adapter for more than one collab node
       # (DESIGN.md D5: redis://redis:6379/2). Empty = single node, no Redis.

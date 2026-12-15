@@ -603,6 +603,10 @@ enum SecurityEventType {
   // Collaborative project course: staff removed a chat message or attachment
   // on request (content deleted, row kept); metadata has the ids and reason.
   COLLAB_CONTENT_REMOVED
+  // A request came in with a sign-in token whose session was ended (sign-out,
+  // a newer sign-in on another device, or a staff password/2FA reset);
+  // metadata has the session id and why it ended.
+  REVOKED_TOKEN_REUSE
 }
 
 model SecurityEvent {
@@ -630,6 +634,55 @@ model SecurityEvent {
   @@index([type, createdAt])
   @@index([createdAt])
   @@map("security_events")
+}
+
+// One row per sign-in. The sign-in token carries the row id (`sid`), and
+// JwtStrategy / WsAuthService refuse a token whose row is ended, so sign-out
+// and a staff reset take effect at once instead of when the 24 h token
+// expires. Roles in AUTH_SINGLE_SESSION_ROLES (default: student) keep one
+// live session: a new sign-in ends the others. No foreign key to users, so
+// nothing cascades into the existing tables.
+model AuthSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  endedAt     DateTime? @map("ended_at") @db.Timestamptz
+  // signed_out | replaced | password_reset | password_changed | deactivated | mfa_reset
+  endedReason String?   @map("ended_reason")
+  ipAddress   String?   @map("ip_address")
+  userAgent   String?   @map("user_agent")
+
+  @@index([userId, endedAt])
+  @@index([expiresAt])
+  @@map("auth_session")
+}
+
+// A teacher's own daily AI spending limit (US dollars) for calls billed to
+// their key or account. The server-wide LLM_DAILY_COST_CAP_USD, when set, is
+// the ceiling; the lower of the two applies. No row = no teacher limit.
+model LlmSpendCap {
+  userId      String   @id @map("user_id") @db.Uuid
+  dailyCapUsd Decimal  @map("daily_cap_usd") @db.Decimal(10, 2)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("llm_spend_cap")
+}
+
+// Written by deploy/ops/backup.sh after each successful backup (nightly from
+// the systemd timer, or by hand before a deploy). Read by the staff portal
+// to remind staff when the last backup is more than 3 days old.
+model OpsBackupRun {
+  id         String   @id @default(uuid()) @db.Uuid
+  kind       String // nightly | manual
+  finishedAt DateTime @default(now()) @map("finished_at") @db.Timestamptz
+  dbBytes    BigInt?  @map("db_bytes")
+  minioBytes BigInt?  @map("minio_bytes")
+  offsite    Boolean  @default(false)
+  host       String?
+
+  @@index([finishedAt])
+  @@map("ops_backup_run")
 }
 
 model Course {

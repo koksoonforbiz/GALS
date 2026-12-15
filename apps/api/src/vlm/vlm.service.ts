@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../rag/llm.service';
+import { assertUserCanReadCourse } from '../common/course-access';
 import type { UpdateVlmConfigDto } from './dto/update-vlm-config.dto';
 
 export interface VlmConfigResponse {
@@ -105,6 +106,8 @@ export class VlmService {
     if (!base64 || base64.length < 100) {
       throw new BadRequestException('base64 image is required');
     }
+    // The AI call is billed to this course's teacher: enrolled students only.
+    await assertUserCanReadCourse(this.prisma, userId, courseId);
 
     const course = await this.prisma.course.findUnique({
       where: { id: courseId },

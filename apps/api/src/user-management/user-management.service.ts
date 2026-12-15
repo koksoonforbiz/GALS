@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { sanitizeForLog } from '../common';
 import { PasswordHistoryService } from '../auth/password-history.service';
+import { AuthSessionService } from '../auth/auth-session.service';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import type { Prisma } from '@prisma/client';
@@ -61,6 +62,7 @@ export class UserManagementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordHistory: PasswordHistoryService,
+    private readonly authSessions: AuthSessionService,
   ) {}
 
   // ─── Student List ───────────────────────────────────────
@@ -760,6 +762,8 @@ export class UserManagementService {
     if (previousHash) {
       await this.passwordHistory.recordReplaced(studentId, previousHash);
     }
+    // Anyone still signed in with the old password is signed out now.
+    await this.authSessions.endAllForUser(studentId, 'password_reset');
 
     // Audit trail for a sensitive data modification — who reset whose
     // password. Never logs the new plaintext password itself.
@@ -798,6 +802,7 @@ export class UserManagementService {
         ? { isActive: true, deactivatedAt: null, deactivatedBy: null }
         : { isActive: false, deactivatedAt: new Date(), deactivatedBy: callerId },
     });
+    if (!active) await this.authSessions.endAllForUser(targetUserId, 'deactivated');
 
     this.logger.log(
       `Account ${active ? 'reactivated' : 'deactivated'} by ${sanitizeForLog(callerId)}: target=${sanitizeForLog(targetUserId)} (${sanitizeForLog(target.email)})`,
@@ -827,6 +832,8 @@ export class UserManagementService {
       where: { id: targetUserId },
       data: { twoFactorMethod: null, twoFactorEnabledAt: null, totpSecret: null },
     });
+    // A lost or stolen phone is the usual reason: end the sessions it may hold.
+    await this.authSessions.endAllForUser(targetUserId, 'mfa_reset');
 
     this.logger.log(
       `2FA reset by ${sanitizeForLog(callerId)}: target=${sanitizeForLog(targetUserId)} (${sanitizeForLog(target.email)})`,
@@ -914,6 +921,7 @@ export class UserManagementService {
         isTemporaryPassword: true,
       },
     });
+    await this.authSessions.endAllForUser(studentId, 'password_reset');
 
     this.logger.log(
       `Invitation resent (password regenerated) by ${sanitizeForLog(teacherId)} for student ${sanitizeForLog(studentId)} (${sanitizeForLog(student.email)})`,

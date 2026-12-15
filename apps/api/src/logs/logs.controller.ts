@@ -25,23 +25,33 @@ import type { SyncAnchorDto } from './dto/sync-anchor.dto';
 export class LogsController {
   constructor(private readonly logsService: LogsService) {}
 
+  /** The body's userId is the caller and its sessionId is not someone else's. */
+  private async mine<T extends { userId: string; sessionId?: string }>(
+    dto: T,
+    req: { user: { id: string } },
+  ): Promise<T> {
+    own(dto, req);
+    await this.logsService.assertNotOthersSession(req.user.id, dto.sessionId);
+    return dto;
+  }
+
   // ─── Batch Endpoints ──────────────────────────────────
 
   @Post('cursor')
   async batchCursor(@Body() dto: CreateCursorBatchDto, @Request() req: { user: { id: string } }) {
-    await this.logsService.noteOverflow('cursor_logs', own(dto, req));
+    await this.logsService.noteOverflow('cursor_logs', await this.mine(dto, req));
     return this.logsService.batchCursor(dto);
   }
 
   @Post('clicks')
   async batchClicks(@Body() dto: CreateClickBatchDto, @Request() req: { user: { id: string } }) {
-    await this.logsService.noteOverflow('click_logs', own(dto, req));
+    await this.logsService.noteOverflow('click_logs', await this.mine(dto, req));
     return this.logsService.batchClicks(dto);
   }
 
   @Post('scroll')
   async batchScroll(@Body() dto: CreateScrollBatchDto, @Request() req: { user: { id: string } }) {
-    await this.logsService.noteOverflow('scroll_logs', own(dto, req));
+    await this.logsService.noteOverflow('scroll_logs', await this.mine(dto, req));
     return this.logsService.batchScroll(dto);
   }
 
@@ -50,7 +60,7 @@ export class LogsController {
     @Body() dto: CreateKeystrokeBatchDto,
     @Request() req: { user: { id: string } },
   ) {
-    await this.logsService.noteOverflow('keystroke_logs', own(dto, req));
+    await this.logsService.noteOverflow('keystroke_logs', await this.mine(dto, req));
     return this.logsService.batchKeystrokes(dto);
   }
 
@@ -59,7 +69,7 @@ export class LogsController {
     @Body() dto: CreateVisibilityBatchDto,
     @Request() req: { user: { id: string } },
   ) {
-    await this.logsService.noteOverflow('visibility_logs', own(dto, req));
+    await this.logsService.noteOverflow('visibility_logs', await this.mine(dto, req));
     return this.logsService.batchVisibility(dto);
   }
 
@@ -68,37 +78,46 @@ export class LogsController {
     @Body() dto: CreateClipboardBatchDto,
     @Request() req: { user: { id: string } },
   ) {
-    await this.logsService.noteOverflow('clipboard_logs', own(dto, req));
+    await this.logsService.noteOverflow('clipboard_logs', await this.mine(dto, req));
     return this.logsService.batchClipboard(dto);
   }
 
   @Post('replay-snapshots')
-  batchReplaySnapshots(@Body() dto: CreateReplaySnapshotBatchDto) {
-    return this.logsService.batchReplaySnapshots(dto);
+  async batchReplaySnapshots(
+    @Body() dto: CreateReplaySnapshotBatchDto,
+    @Request() req: { user: { id: string } },
+  ) {
+    return this.logsService.batchReplaySnapshots(await this.mine(dto, req));
   }
 
   // ─── Single-Row Endpoints ─────────────────────────────
 
   @Post('viewport')
-  createViewport(@Body() dto: CreateViewportLogDto) {
-    return this.logsService.createViewportLog(dto);
+  async createViewport(
+    @Body() dto: CreateViewportLogDto,
+    @Request() req: { user: { id: string } },
+  ) {
+    return this.logsService.createViewportLog(await this.mine(dto, req));
   }
 
   @Post('performance')
-  createPerformance(@Body() dto: CreatePerformanceLogDto) {
-    return this.logsService.createPerformanceLog(dto);
+  async createPerformance(
+    @Body() dto: CreatePerformanceLogDto,
+    @Request() req: { user: { id: string } },
+  ) {
+    return this.logsService.createPerformanceLog(await this.mine(dto, req));
   }
 
   @Post('errors')
-  createError(@Body() dto: CreateErrorLogDto) {
-    return this.logsService.createErrorLog(dto);
+  async createError(@Body() dto: CreateErrorLogDto, @Request() req: { user: { id: string } }) {
+    return this.logsService.createErrorLog(await this.mine(dto, req));
   }
 
   // ─── Sync Anchor ──────────────────────────────────────
 
   @Post('sync-anchor')
-  upsertSyncAnchor(@Body() dto: SyncAnchorDto) {
-    return this.logsService.upsertSyncAnchor(dto);
+  async upsertSyncAnchor(@Body() dto: SyncAnchorDto, @Request() req: { user: { id: string } }) {
+    return this.logsService.upsertSyncAnchor(await this.mine(dto, req));
   }
 }
 

@@ -1924,14 +1924,35 @@ export class LearningInterventionsService {
     return { suggestedQuestions: v.suggestedQuestions, keyConcepts: v.keyConcepts };
   }
 
+  /**
+   * A pre-generated exercise for this page, only from a document of the
+   * requested course, and only after the same access check the live path runs
+   * (ACTIVE enrolment and open course gates for students). Before 15 December
+   * 2026 the cache was read first, so any documentId returned another
+   * course's exercises.
+   */
   private async findPreGeneratedExercise(
-    documentId: string,
-    pageNumber: number,
+    userId: string,
+    dto: {
+      courseId: string;
+      contentId?: string | null;
+      documentId?: string;
+      pageNumber?: number | null;
+    },
     strategy: string,
   ): Promise<{ content: unknown } | null> {
+    await this.gates?.assertContentAccess(userId, dto.courseId, dto.contentId ?? undefined);
+    if (!dto.documentId || dto.pageNumber == null) return null;
+    const { documentId, pageNumber } = dto;
     try {
       return await this.prisma.preGeneratedExercise.findFirst({
-        where: { documentId, pageNumber, strategy, status: 'done' },
+        where: {
+          documentId,
+          pageNumber,
+          strategy,
+          status: 'done',
+          document: { courseId: dto.courseId },
+        },
         orderBy: { setIndex: 'asc' },
         select: { content: true },
       });
@@ -1953,11 +1974,7 @@ export class LearningInterventionsService {
 
     // ─── Pre-generation cache ──────────────────────────────────────────────
     if (dto.documentId && dto.pageNumber != null) {
-      const cached = await this.findPreGeneratedExercise(
-        dto.documentId,
-        dto.pageNumber,
-        'practice-testing',
-      );
+      const cached = await this.findPreGeneratedExercise(userId, dto, 'practice-testing');
       if (cached) {
         const allCached = cached.content as PracticeQuestion[];
         const cachedMcqs = allCached.filter((q) => q.type === 'mcq');
@@ -2536,11 +2553,7 @@ export class LearningInterventionsService {
 
     // ─── Pre-generation cache ──────────────────────────────────────────────
     if (dto.documentId && dto.pageNumber != null) {
-      const cached = await this.findPreGeneratedExercise(
-        dto.documentId,
-        dto.pageNumber,
-        'interrogative-elaboration',
-      );
+      const cached = await this.findPreGeneratedExercise(userId, dto, 'interrogative-elaboration');
       if (cached) {
         const c = cached.content as {
           suggestedQuestions: SuggestedQuestion[];
@@ -2936,10 +2949,15 @@ export class LearningInterventionsService {
    * (see generateStepwiseCodeQuestion for that, called only once the
    * student actually picks Coding Steps).
    */
-  async checkCodingCourse(dto: StepwiseCourseCheckDto): Promise<{ isCoding: boolean }> {
+  async checkCodingCourse(
+    userId: string,
+    dto: StepwiseCourseCheckDto,
+  ): Promise<{ isCoding: boolean }> {
     if (!dto.courseId) {
       throw new BadRequestException('courseId is required');
     }
+    // Billed to the course teacher's AI account: enrolled students only.
+    await this.gates?.assertContentAccess(userId, dto.courseId);
     const teacherId = await this.getCourseTeacherIdWithApiKey(dto.courseId);
     const course = await this.prisma.course.findUnique({
       where: { id: dto.courseId },
@@ -2959,11 +2977,14 @@ export class LearningInterventionsService {
    *  scoped to whatever's highlighted if anything — called once the
    *  student picks Coding Steps after checkCodingCourse said yes. */
   async generateStepwiseCodeQuestion(
+    userId: string,
     dto: GenerateStepwiseCodeQuestionDto,
   ): Promise<CodePracticeQuestion> {
     if (!dto.courseId) {
       throw new BadRequestException('courseId is required');
     }
+    // Billed to the course teacher's AI account: enrolled students only.
+    await this.gates?.assertContentAccess(userId, dto.courseId);
     const teacherId = await this.getCourseTeacherIdWithApiKey(dto.courseId);
     const course = await this.prisma.course.findUnique({
       where: { id: dto.courseId },
@@ -2990,11 +3011,7 @@ export class LearningInterventionsService {
 
     // ─── Pre-generation cache ──────────────────────────────────────────────
     if (dto.documentId && dto.pageNumber != null) {
-      const cached = await this.findPreGeneratedExercise(
-        dto.documentId,
-        dto.pageNumber,
-        'stepwise-learning',
-      );
+      const cached = await this.findPreGeneratedExercise(userId, dto, 'stepwise-learning');
       if (cached) {
         const c = cached.content as { steps: StepwiseStep[]; summary: string };
         const intervention = await this.prisma.learningIntervention.create({
@@ -3424,11 +3441,7 @@ export class LearningInterventionsService {
 
     // ─── Pre-generation cache ──────────────────────────────────────────────
     if (dto.documentId && dto.pageNumber != null) {
-      const cached = await this.findPreGeneratedExercise(
-        dto.documentId,
-        dto.pageNumber,
-        'distributed-practice',
-      );
+      const cached = await this.findPreGeneratedExercise(userId, dto, 'distributed-practice');
       if (cached) {
         const cards = cached.content as FlashcardData[];
         const intervention = await this.prisma.learningIntervention.create({

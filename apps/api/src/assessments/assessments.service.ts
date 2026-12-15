@@ -2,6 +2,8 @@ import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/commo
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma';
 import type { CreateAssessment } from '@ats/shared';
+import { withoutAnswerKey } from '../common/answer-key';
+import { assertCanReadCourse, type CourseReader } from '../common/course-access';
 
 @Injectable()
 export class AssessmentsService {
@@ -71,17 +73,16 @@ export class AssessmentsService {
         title: dto.title,
         description: dto.description,
         mode: dto.mode ?? 'practice',
-        settings: dto.settings
-          ? (dto.settings as unknown as Prisma.InputJsonValue)
-          : undefined,
-        questions: questionIds.length > 0
-          ? {
-              create: questionIds.map((questionId, index) => ({
-                questionId,
-                orderIndex: index,
-              })),
-            }
-          : undefined,
+        settings: dto.settings ? (dto.settings as unknown as Prisma.InputJsonValue) : undefined,
+        questions:
+          questionIds.length > 0
+            ? {
+                create: questionIds.map((questionId, index) => ({
+                  questionId,
+                  orderIndex: index,
+                })),
+              }
+            : undefined,
       },
       include: {
         questions: {
@@ -137,11 +138,7 @@ export class AssessmentsService {
     });
   }
 
-  async removeQuestion(
-    assessmentId: string,
-    teacherId: string,
-    questionId: string,
-  ) {
+  async removeQuestion(assessmentId: string, teacherId: string, questionId: string) {
     await this.verifyOwnership(assessmentId, teacherId);
 
     const link = await this.prisma.assessmentQuestion.findUnique({
@@ -181,11 +178,7 @@ export class AssessmentsService {
     });
   }
 
-  async reorderQuestions(
-    assessmentId: string,
-    teacherId: string,
-    questionIds: string[],
-  ) {
+  async reorderQuestions(assessmentId: string, teacherId: string, questionIds: string[]) {
     await this.verifyOwnership(assessmentId, teacherId);
 
     // Verify all provided question IDs actually belong to this assessment
@@ -197,9 +190,7 @@ export class AssessmentsService {
 
     for (const qId of questionIds) {
       if (!existingQIds.has(qId)) {
-        throw new NotFoundException(
-          `Question ${qId} is not part of assessment ${assessmentId}`,
-        );
+        throw new NotFoundException(`Question ${qId} is not part of assessment ${assessmentId}`);
       }
     }
 
@@ -256,6 +247,13 @@ export class AssessmentsService {
   }
 
   // ─── Read ─────────────────────────────────────────────────
+
+  /** GET /assessments?courseId=: a course the caller may read; students see published ones only. */
+  async findByCourseFor(courseId: string, user: CourseReader) {
+    await assertCanReadCourse(this.prisma, user, courseId);
+    const all = await this.findByCourse(courseId);
+    return user.role === 'student' ? all.filter((a) => a.isPublished) : all;
+  }
 
   async findByCourse(courseId: string) {
     return this.prisma.assessment.findMany({
@@ -314,6 +312,44 @@ export class AssessmentsService {
     }));
   }
 
+  /**
+   * GET /assessments/:id for a signed-in user. A student must be actively
+   * enrolled in the course and the assessment published, and gets the
+   * questions without their answer keys until they have submitted an answer
+   * in this assessment (the results view then shows the correct options).
+   * A teacher sees only their own courses' assessments; an admin any.
+   * Anything else is a 404.
+   */
+  async findOneFor(id: string, user: { id: string; role: string }) {
+    const assessment = await this.findOne(id).catch(() => null);
+    if (!assessment) throw new NotFoundException(`Assessment ${id} not found`);
+    if (user.role === 'admin') return assessment;
+    if (user.role === 'teacher') {
+      if (assessment.course.teacherId === user.id) return assessment;
+      throw new NotFoundException(`Assessment ${id} not found`);
+    }
+
+    const enrolled = await this.prisma.enrollment.findFirst({
+      where: { studentId: user.id, courseId: assessment.courseId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (user.role !== 'student' || !enrolled || !assessment.isPublished) {
+      throw new NotFoundException(`Assessment ${id} not found`);
+    }
+    const submitted = await this.prisma.attempt.findFirst({
+      where: { studentId: user.id, assessmentId: id, status: { in: ['submitted', 'graded'] } },
+      select: { id: true },
+    });
+    if (submitted) return assessment;
+    return {
+      ...assessment,
+      questions: assessment.questions.map((aq) => ({
+        ...aq,
+        question: withoutAnswerKey(aq.question),
+      })),
+    };
+  }
+
   async findOne(id: string) {
     const assessment = await this.prisma.assessment.findUnique({
       where: { id },
@@ -346,7 +382,12 @@ export class AssessmentsService {
       title?: string;
       description?: string;
       mode?: string;
-      settings?: { timeLimit?: number; maxAttempts?: number; showSolutions?: boolean; shuffle?: boolean };
+      settings?: {
+        timeLimit?: number;
+        maxAttempts?: number;
+        showSolutions?: boolean;
+        shuffle?: boolean;
+      };
       isPublished?: boolean;
     },
   ) {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { apiFetch, api } from '../../lib/api';
 import { useToast } from '../../components/Toast';
 import {
@@ -8,6 +8,8 @@ import {
   type ChatModelSpec,
   type EmbeddingModelSpec,
 } from '../../lib/llm/useLlmModels';
+
+const DailyAiLimitPanel = lazy(() => import('../../components/teacher/DailyAiLimitPanel'));
 
 interface LlmSettings {
   provider: string | null;
@@ -371,6 +373,10 @@ export function AiSettingsPage() {
           )}
         </div>
       </form>
+
+      <Suspense fallback={null}>
+        <DailyAiLimitPanel />
+      </Suspense>
 
       {/* Stage 04 (RAG) — Cohere Rerank key (optional, separate vendor). */}
       <div className="mt-10 pt-8 border-t border-gray-200">

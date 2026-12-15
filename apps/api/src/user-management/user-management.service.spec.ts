@@ -44,7 +44,14 @@ describe('UserManagementService.resetTwoFactor — lost-phone recovery', () => {
         findFirst: jest.fn().mockResolvedValue(enrolledWithCaller ? { id: 'enr-1' } : null),
       },
     };
-    return { prisma, service: new UserManagementService(prisma as any, {} as any) };
+    return {
+      prisma,
+      service: new UserManagementService(
+        prisma as any,
+        {} as any,
+        { endAllForUser: jest.fn() } as any,
+      ),
+    };
   }
 
   it('clears every 2FA field when a teacher resets their own student', async () => {
@@ -91,7 +98,11 @@ describe('UserManagementService.bulkProvisionUsers — role escalation', () => {
     'rejects a teacher provisioning a %s account and creates nothing',
     async (role) => {
       const prisma = createMockPrisma('teacher');
-      const service = new UserManagementService(prisma as any, {} as any);
+      const service = new UserManagementService(
+        prisma as any,
+        {} as any,
+        { endAllForUser: jest.fn() } as any,
+      );
 
       await expect(
         service.bulkProvisionUsers('caller-1', { rows: [row(), row(role)] } as any),
@@ -102,7 +113,11 @@ describe('UserManagementService.bulkProvisionUsers — role escalation', () => {
 
   it('lets a teacher provision students', async () => {
     const prisma = createMockPrisma('teacher');
-    const service = new UserManagementService(prisma as any, {} as any);
+    const service = new UserManagementService(
+      prisma as any,
+      {} as any,
+      { endAllForUser: jest.fn() } as any,
+    );
 
     const res = await service.bulkProvisionUsers('caller-1', { rows: [row('student')] } as any);
     expect(res.summary.created).toBe(1);
@@ -113,7 +128,11 @@ describe('UserManagementService.bulkProvisionUsers — role escalation', () => {
 
   it('lets an admin provision a teacher', async () => {
     const prisma = createMockPrisma('admin');
-    const service = new UserManagementService(prisma as any, {} as any);
+    const service = new UserManagementService(
+      prisma as any,
+      {} as any,
+      { endAllForUser: jest.fn() } as any,
+    );
 
     const res = await service.bulkProvisionUsers('caller-1', { rows: [row('teacher')] } as any);
     expect(res.summary.created).toBe(1);

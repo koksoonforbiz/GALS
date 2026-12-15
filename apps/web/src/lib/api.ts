@@ -117,9 +117,13 @@ export async function apiFetch<T>(
       const body = await res.json().catch(() => ({}));
       throw new ApiError(401, toMessage(body.message, 'Unauthorized'), body.errors);
     }
+    // SESSION_REPLACED: this account signed in on another device (students
+    // keep one live session). The sign-in page says so instead of nothing.
+    const body = await res.json().catch(() => ({}));
     localStorage.removeItem('token');
     localStorage.removeItem('user');
-    window.location.href = '/login';
+    window.location.href =
+      body.code === 'SESSION_REPLACED' ? '/login?ended=other-device' : '/login';
     throw new ApiError(401, 'Unauthorized');
   }
 

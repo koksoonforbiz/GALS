@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, HttpException, HttpStatus } from '
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { SecurityEventService } from '../auth/security-event.service';
+import { PrismaService } from '../prisma';
 
 /**
  * Per-key-owner daily spend cap — a cost circuit breaker, not a
@@ -32,24 +33,88 @@ import { SecurityEventService } from '../auth/security-event.service';
  * per-route rate limiter: a burst of concurrent requests can overshoot
  * the cap slightly. That's an acceptable tradeoff for a circuit
  * breaker; it is not a hard security boundary.
+ *
+ * Teacher-set limit (15 December 2026): a teacher can also set their own
+ * daily limit on the AI settings page (`llm_spend_cap`). The lower of the
+ * teacher's limit and the server-wide LLM_DAILY_COST_CAP_USD applies; with
+ * neither set there is no cap, as before.
  */
 @Injectable()
 export class LlmUsageQuotaService implements OnModuleDestroy {
   private readonly logger = new Logger(LlmUsageQuotaService.name);
   private readonly redis: Redis;
 
+  /** Teacher limits, cached briefly so a chat turn doesn't add a query. */
+  private readonly teacherCapCache = new Map<string, { cap: number | null; at: number }>();
+  private static readonly TEACHER_CAP_CACHE_MS = 30_000;
+
   constructor(
     private readonly config: ConfigService,
     private readonly securityEvents: SecurityEventService,
+    private readonly prisma: PrismaService,
   ) {
     this.redis = new Redis(config.getOrThrow<string>('REDIS_URL'));
   }
 
-  private dailyCapUsd(): number | null {
+  /** The server-wide ceiling from LLM_DAILY_COST_CAP_USD, or null when unset. */
+  serverCapUsd(): number | null {
     const raw = this.config.get<string>('LLM_DAILY_COST_CAP_USD');
     if (!raw) return null;
     const parsed = Number(raw);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+
+  /** The limit this teacher set on the AI settings page, or null. */
+  async teacherCapUsd(userId: string): Promise<number | null> {
+    const hit = this.teacherCapCache.get(userId);
+    if (hit && Date.now() - hit.at < LlmUsageQuotaService.TEACHER_CAP_CACHE_MS) return hit.cap;
+    const row = await this.prisma.llmSpendCap.findUnique({
+      where: { userId },
+      select: { dailyCapUsd: true },
+    });
+    const cap = row ? Number(row.dailyCapUsd) : null;
+    this.teacherCapCache.set(userId, { cap, at: Date.now() });
+    return cap;
+  }
+
+  /** The lower of the teacher's limit and the server ceiling; null = no cap. */
+  private async dailyCapUsd(userId: string): Promise<number | null> {
+    const caps = [this.serverCapUsd(), await this.teacherCapUsd(userId)].filter(
+      (c): c is number => c !== null && c > 0,
+    );
+    return caps.length ? Math.min(...caps) : null;
+  }
+
+  /** Sets (or with null, removes) the teacher's own daily limit. */
+  async setTeacherCapUsd(userId: string, capUsd: number | null): Promise<void> {
+    if (capUsd === null) {
+      await this.prisma.llmSpendCap.deleteMany({ where: { userId } });
+    } else {
+      await this.prisma.llmSpendCap.upsert({
+        where: { userId },
+        create: { userId, dailyCapUsd: capUsd },
+        update: { dailyCapUsd: capUsd },
+      });
+    }
+    this.teacherCapCache.delete(userId);
+  }
+
+  /** What the AI settings page shows: the limits and today's spend (UTC day). */
+  async status(userId: string): Promise<{
+    teacherCapUsd: number | null;
+    serverCapUsd: number | null;
+    effectiveCapUsd: number | null;
+    spentTodayUsd: number;
+  }> {
+    const teacherCapUsd = await this.teacherCapUsd(userId);
+    const serverCapUsd = this.serverCapUsd();
+    const spent = Number((await this.redis.get(this.key(userId))) ?? 0);
+    return {
+      teacherCapUsd,
+      serverCapUsd,
+      effectiveCapUsd: await this.dailyCapUsd(userId),
+      spentTodayUsd: Math.round((Number.isFinite(spent) ? spent : 0) * 10_000) / 10_000,
+    };
   }
 
   private key(userId: string): string {
@@ -65,7 +130,7 @@ export class LlmUsageQuotaService implements OnModuleDestroy {
    *  the cap is first crossed, so re-tries from an already-blocked
    *  caller don't spam the audit table for the rest of the day. */
   async assertNotExceeded(userId: string): Promise<void> {
-    const cap = this.dailyCapUsd();
+    const cap = await this.dailyCapUsd(userId);
     if (cap === null) return;
 
     const spent = await this.redis.get(this.key(userId));
@@ -101,7 +166,7 @@ export class LlmUsageQuotaService implements OnModuleDestroy {
     // into the queryable security-audit table, not just Logger.warn.
     // "Just crossed" = new total is over cap but the value before this
     // increment wasn't — fires once per user per day, not on repeat.
-    const cap = this.dailyCapUsd();
+    const cap = await this.dailyCapUsd(userId);
     if (cap !== null && newTotal >= cap && previousTotal < cap) {
       this.securityEvents.record({
         type: 'USAGE_QUOTA_EXCEEDED',

@@ -4,11 +4,14 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../prisma';
 import { SecurityEventService } from './security-event.service';
+import { AuthSessionService } from './auth-session.service';
 
 interface JwtPayload {
   sub: string;
   email: string;
   role: string;
+  /** auth_session id; absent on tokens issued before sessions existed. */
+  sid?: string;
 }
 
 @Injectable()
@@ -17,6 +20,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly securityEvents: SecurityEventService,
+    private readonly authSessions: AuthSessionService,
   ) {
     const secret = configService.get<string>('JWT_SECRET');
     if (!secret) {
@@ -58,7 +62,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('This account has been deactivated');
     }
 
+    // Signed out, replaced by a newer sign-in, or ended by a staff reset.
+    await this.authSessions.assertActive(payload.sid, user.id);
+
     const { isActive: _isActive, ...safeUser } = user;
-    return safeUser;
+    return { ...safeUser, sid: payload.sid };
   }
 }
