@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import fs from 'fs';
 
 /**
  * Two-door split: one Vite config factory, three consumers.
@@ -53,9 +54,48 @@ function renameHtmlEntry(from: string): Plugin {
   };
 }
 
+/**
+ * pdf.js character maps and standard font data, served from /pdfjs/ on our
+ * own origin (src/lib/pdfDocumentOptions.ts). They used to come from unpkg,
+ * which the production Content-Security-Policy (connect-src 'self') blocks.
+ * Copied into the build; served straight from node_modules in dev.
+ */
+const PDFJS_ASSET_DIRS = ['cmaps', 'standard_fonts'] as const;
+function pdfjsAssets(): Plugin {
+  const pdfjsRoot = path.resolve(__dirname, 'node_modules/pdfjs-dist');
+  return {
+    name: 'gals:pdfjs-assets',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs', (req, res, next) => {
+        const rel = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\/+/, '');
+        const [dir] = rel.split('/');
+        const file = path.resolve(pdfjsRoot, rel);
+        if (!PDFJS_ASSET_DIRS.includes(dir as (typeof PDFJS_ASSET_DIRS)[number])) return next();
+        if (!file.startsWith(path.join(pdfjsRoot, dir) + path.sep) || !fs.existsSync(file))
+          return next();
+        res.setHeader('Content-Type', 'application/octet-stream');
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const dir of PDFJS_ASSET_DIRS) {
+        for (const name of fs.readdirSync(path.join(pdfjsRoot, dir))) {
+          const file = path.join(pdfjsRoot, dir, name);
+          if (!fs.statSync(file).isFile()) continue;
+          this.emitFile({
+            type: 'asset',
+            fileName: `pdfjs/${dir}/${name}`,
+            source: fs.readFileSync(file),
+          });
+        }
+      }
+    },
+  };
+}
+
 export function createDoorConfig(door: Door, build: DoorBuildOptions): UserConfig {
   const input = build.input ?? 'index.html';
-  const plugins: Plugin[] = [react()];
+  const plugins: Plugin[] = [react(), pdfjsAssets()];
   if (input !== 'index.html') plugins.push(renameHtmlEntry(input));
 
   return defineConfig({

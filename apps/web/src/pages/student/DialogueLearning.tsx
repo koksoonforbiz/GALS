@@ -1135,6 +1135,7 @@ export function DialogueLearning() {
               onSaveForReview={handleSaveForReview}
               interventionPrefill={interventionPrefill}
               onInterventionPrefillConsumed={() => setInterventionPrefill(null)}
+              onSendToIntervention={handleSendToIntervention}
               pendingHighlight={pendingHighlight}
               onPendingHighlightConsumed={() => setPendingHighlight(null)}
               onNotesChanged={() => {

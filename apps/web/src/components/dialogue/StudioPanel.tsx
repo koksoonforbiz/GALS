@@ -95,6 +95,8 @@ interface StudioPanelProps {
   onSaveForReview?: (data: import('../FloatingChatbot/types').SaveForReviewInput) => void;
   interventionPrefill?: InterventionPrefill | null;
   onInterventionPrefillConsumed?: () => void;
+  /** Starts a Learn activity from given text (a saved highlight in Notes). */
+  onSendToIntervention?: (text: string, strategy: 'elaboration') => void;
   pendingHighlight?: PendingHighlight | null;
   onPendingHighlightConsumed?: () => void;
   onNotesChanged?: () => void;
@@ -155,6 +157,7 @@ export function StudioPanel({
   onSaveForReview,
   interventionPrefill,
   onInterventionPrefillConsumed,
+  onSendToIntervention,
   pendingHighlight,
   onPendingHighlightConsumed,
   onNotesChanged,
@@ -283,9 +286,15 @@ export function StudioPanel({
             courseId={courseId}
             pendingHighlight={pendingHighlight}
             onPendingHighlightConsumed={onPendingHighlightConsumed ?? (() => {})}
-            onSendToIntervention={(_text: string) => {
-              onModeChange('interventions');
-              onStartIntervention('INTERROGATIVE_ELABORATION');
+            onSendToIntervention={(text: string) => {
+              // Through the prefill path, so the activity is built from the
+              // note's highlighted text rather than from all sources.
+              if (onSendToIntervention) {
+                onSendToIntervention(text, 'elaboration');
+              } else {
+                onModeChange('interventions');
+                onStartIntervention('INTERROGATIVE_ELABORATION');
+              }
             }}
             onNotesChanged={onNotesChanged}
           />

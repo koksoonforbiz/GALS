@@ -31,6 +31,12 @@ resolver 127.0.0.11 valid=10s ipv6=off;
 upstream gals_api   { zone gals_upstreams 64k; server api:3000   resolve; keepalive 32; }
 upstream gals_minio { zone gals_upstreams 64k; server minio:9000 resolve; keepalive 16; }
 
+# nginx's stock mime.types has no .mjs entry, so ES-module files went out as
+# application/octet-stream and the browser refused to run them (the PDF
+# reader's pdf.js worker, pyodide.asm.mjs). A second `types` block at http
+# level adds to the stock list rather than replacing it.
+types { text/javascript mjs; }
+
 # ---------------------------------------------------------------------------
 # Plain HTTP: Let's Encrypt HTTP-01 challenge + redirect everything else.
 # Locally this port is not published, so the block is inert.

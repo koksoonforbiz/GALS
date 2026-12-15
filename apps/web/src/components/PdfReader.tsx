@@ -1,7 +1,8 @@
-import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { useActivityLog } from '../lib/activity-log';
 import { activeMs } from '../lib/capture/activeTime';
-import { Document, Page, pdfjs } from 'react-pdf';
+import { Document, Page } from 'react-pdf';
+import { PDF_DOCUMENT_OPTIONS } from '../lib/pdfDocumentOptions';
 import { Loader2, AlertCircle } from 'lucide-react';
 
 const SLIDE_BOILERPLATE = [/SMU\s+Classification\s*:\s*Restricted\.?/gi];
@@ -347,15 +348,6 @@ export function PdfReader({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onSelectionCleared]);
 
-  const documentOptions = useMemo(
-    () => ({
-      cMapUrl: `https://unpkg.com/pdfjs-dist@${pdfjs.version}/cmaps/`,
-      cMapPacked: true,
-      standardFontDataUrl: `https://unpkg.com/pdfjs-dist@${pdfjs.version}/standard_fonts/`,
-    }),
-    [],
-  );
-
   return (
     // data-replay-pdf-current-page / data-replay-pdf-total-pages give
     // the session-replay recorder a clean semantic anchor for the PDF's
@@ -396,7 +388,7 @@ export function PdfReader({
             file={documentUrl}
             onLoadSuccess={onDocumentLoadSuccess}
             onLoadError={onDocumentLoadError}
-            options={documentOptions}
+            options={PDF_DOCUMENT_OPTIONS}
             loading={null}
           >
             <div className="flex flex-col items-center gap-2 py-2">
