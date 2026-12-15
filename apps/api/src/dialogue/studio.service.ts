@@ -9,6 +9,7 @@ import { PrismaService } from '../prisma';
 import { LlmService } from '../rag/llm.service';
 import type { StudioOutputType } from '@prisma/client';
 import type { GenerateStudioDto } from './dto';
+import { DialogueCourseSettingsSchema } from '@ats/shared';
 
 interface StudioPromptConfig {
   systemPrompt: string;
@@ -70,6 +71,21 @@ export class StudioService {
   ) {}
 
   async generate(studentId: string, courseId: string, dto: GenerateStudioDto) {
+    // Only the Studio tools the teacher enabled for this course (the
+    // browser greys out the rest; this is the server-side check).
+    const courseSettings = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { dblSettings: true },
+    });
+    if (!courseSettings) throw new NotFoundException('Course not found');
+    const settings = DialogueCourseSettingsSchema.safeParse(courseSettings.dblSettings ?? {});
+    const enabled: string[] = settings.success
+      ? settings.data.enabledStudioTools
+      : DialogueCourseSettingsSchema.parse({}).enabledStudioTools;
+    if (!enabled.includes(dto.type)) {
+      throw new ForbiddenException('This Studio tool is not enabled for this course');
+    }
+
     // Verify session ownership if sessionId provided
     let sessionId = dto.sessionId;
     if (sessionId) {

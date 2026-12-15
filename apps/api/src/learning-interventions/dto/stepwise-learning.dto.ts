@@ -5,6 +5,9 @@ export interface GenerateStepwiseDto {
   courseId: string;
   contentId?: string;
   pageType?: string;
+  /** Dialogue course: limit the no-selection fallback to this session's
+   *  sources (the student's other sessions are left out). */
+  dialogueSessionId?: string;
   /** Optional topic hint for the RAG fallback. */
   topic?: string;
   documentId?: string;

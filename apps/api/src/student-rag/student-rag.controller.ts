@@ -122,6 +122,14 @@ export class StudentRagController {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
       throw new BadRequestException(`File type "${file.mimetype}" is not supported`);
     }
+    // The course's own list (teacher setting); it used to be checked only
+    // in the browser.
+    const fileType = this.studentRagService.resolveFileType(file.mimetype, file.originalname);
+    if (!(settings.allowedFileTypes as string[]).includes(fileType)) {
+      throw new BadRequestException(
+        `This course does not accept ${fileType.replace('IMAGE_', '').toLowerCase()} files`,
+      );
+    }
 
     // Malware scan (checklist item 49) — student uploads are the more
     // exposed path (untrusted end users), so this runs before any
@@ -284,11 +292,27 @@ export class StudentRagController {
   @Roles('student')
   async importDocuments(
     @Request() req: { user: RequestUser },
-    @Param('courseId') _courseId: string,
+    @Param('courseId') courseId: string,
     @Body() body: { documentIds: string[]; targetSessionId: string },
   ) {
     if (!body.documentIds?.length || !body.targetSessionId) {
       throw new BadRequestException('documentIds and targetSessionId are required');
+    }
+    // Imports copy documents, so they count toward the same per-student
+    // file limit as uploads.
+    const enrollment = await this.verifyEnrollment(req.user.id, courseId);
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { dblSettings: true },
+    });
+    const settings = this.parseDblSettings(course?.dblSettings);
+    const existingCount = await this.prisma.studentSourceDocument.count({
+      where: { enrollmentId: enrollment.id },
+    });
+    if (existingCount + new Set(body.documentIds).size > settings.maxFilesPerStudent) {
+      throw new BadRequestException(
+        `Maximum of ${settings.maxFilesPerStudent} files per student reached`,
+      );
     }
     return this.studentRagService.importDocumentsToSession(
       body.documentIds,

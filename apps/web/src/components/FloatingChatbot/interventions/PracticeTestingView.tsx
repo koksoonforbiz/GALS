@@ -11,6 +11,8 @@ interface PracticeTestingViewProps {
   courseId: string;
   contentId: string | null;
   pageType: string;
+  /** Dialogue course: the session whose sources ground the activity. */
+  dialogueSessionId?: string;
   contentTitle: string;
   documentId?: string | null;
   pageNumber?: number | null;
@@ -53,6 +55,7 @@ export function PracticeTestingView({
   courseId,
   contentId,
   pageType,
+  dialogueSessionId,
   contentTitle,
   documentId,
   pageNumber,
@@ -168,6 +171,7 @@ export function PracticeTestingView({
       contentId: contentId || undefined,
       pageType,
       topic: contentTitle || undefined,
+      ...(dialogueSessionId ? { dialogueSessionId } : {}),
       mcqCount,
       shortAnswerCount,
       ...(COVERAGE_UI_ENABLED ? { coverage } : {}),
@@ -179,6 +183,7 @@ export function PracticeTestingView({
     courseId,
     contentId,
     pageType,
+    dialogueSessionId,
     contentTitle,
     mcqCount,
     shortAnswerCount,

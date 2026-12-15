@@ -10,6 +10,8 @@ interface DistributedPracticeViewProps {
   courseId: string;
   contentId: string | null;
   pageType: string;
+  /** Dialogue course: the session whose sources ground the activity. */
+  dialogueSessionId?: string;
   contentTitle: string;
   documentId?: string | null;
   pageNumber?: number | null;
@@ -31,6 +33,7 @@ export function DistributedPracticeView({
   courseId,
   contentId,
   pageType,
+  dialogueSessionId,
   contentTitle,
   documentId,
   pageNumber,
@@ -77,6 +80,7 @@ export function DistributedPracticeView({
           contentId: contentId || undefined,
           pageType,
           topic: contentTitle || undefined,
+          ...(dialogueSessionId ? { dialogueSessionId } : {}),
           cardCount: 5,
           ...(documentId ? { documentId } : {}),
           ...(pageNumber != null ? { pageNumber } : {}),
@@ -94,7 +98,7 @@ export function DistributedPracticeView({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to generate flashcards');
       setPhase('error');
     }
-  }, [selectedText, courseId, contentId, pageType, documentId, pageNumber]);
+  }, [selectedText, courseId, contentId, pageType, dialogueSessionId, documentId, pageNumber]);
 
   useEffect(() => {
     if (initialGenDone.current) return;

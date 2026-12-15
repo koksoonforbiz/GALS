@@ -504,27 +504,48 @@ export class StudentRagService {
     const doc = await this.verifyOwnership(documentId, studentId);
 
     // Delete per-page image blobs from MinIO before Cascade removes the chunk rows
+    // An imported copy shares the file and page images with its original,
+    // so storage is only removed once no other document uses it.
     const imageChunks = await this.prisma.studentRagChunk.findMany({
       where: { documentId, imageObjectKey: { not: null } },
       select: { imageObjectKey: true },
     });
+    const sharedImages = new Set(
+      (
+        await this.prisma.studentRagChunk.findMany({
+          where: {
+            documentId: { not: documentId },
+            imageObjectKey: { in: imageChunks.map((c) => c.imageObjectKey!) },
+          },
+          select: { imageObjectKey: true },
+        })
+      ).map((c) => c.imageObjectKey),
+    );
     await Promise.all(
-      imageChunks.map((chunk) =>
-        this.blobService
-          .delete(chunk.imageObjectKey!)
-          .catch((err: unknown) =>
-            this.logger.warn(
-              `Failed to delete image chunk blob ${chunk.imageObjectKey}: ${(err as Error).message}`,
+      imageChunks
+        .filter((chunk) => !sharedImages.has(chunk.imageObjectKey))
+        .map((chunk) =>
+          this.blobService
+            .delete(chunk.imageObjectKey!)
+            .catch((err: unknown) =>
+              this.logger.warn(
+                `Failed to delete image chunk blob ${chunk.imageObjectKey}: ${(err as Error).message}`,
+              ),
             ),
-          ),
-      ),
+        ),
     );
 
-    // Delete main document blob from storage
-    try {
-      await this.blobService.delete(doc.blobKey);
-    } catch (error) {
-      this.logger.warn(`Failed to delete blob for document ${documentId}`, error);
+    // Delete main document blob from storage, unless a copy still uses it
+    const fileShared = await this.prisma.studentSourceDocument.findFirst({
+      where: { blobKey: doc.blobKey, id: { not: documentId } },
+      select: { id: true },
+    });
+    if (!fileShared) {
+      try {
+        await this.blobService.delete(doc.blobKey);
+      } catch (error) {
+        this.logger.warn(`Failed to delete blob for document ${documentId}`, error);
+      }
     }
 
     // Cascade deletes chunks and guide via Prisma relations
@@ -575,26 +596,100 @@ export class StudentRagService {
 
   // ─── Import documents into a session ────────────────────
 
+  /**
+   * Copies documents into a session. The originals stay in their own
+   * sessions (an import used to move them, so they vanished from the
+   * session they came from). A copy shares the stored file and page
+   * images, and carries the chunks, embeddings and study guide over, so it
+   * is ready at once without reprocessing; deleteDocument keeps a shared
+   * file until its last document is gone.
+   */
   async importDocumentsToSession(
     documentIds: string[],
     targetSessionId: string,
     studentId: string,
   ) {
-    // Verify ownership of all documents
-    const docs = await this.prisma.studentSourceDocument.findMany({
-      where: { id: { in: documentIds }, studentId },
+    const ids = [...new Set(documentIds)];
+    const session = await this.prisma.dialogueSession.findUnique({
+      where: { id: targetSessionId },
+      select: { studentId: true, courseId: true },
     });
-    if (docs.length !== documentIds.length) {
+    if (!session || session.studentId !== studentId) {
+      throw new ForbiddenException('You can only import into your own session');
+    }
+    const docs = await this.prisma.studentSourceDocument.findMany({
+      where: { id: { in: ids }, studentId },
+      include: { autoGuide: true, chunks: true },
+    });
+    if (docs.length !== ids.length) {
       throw new ForbiddenException('Some documents do not belong to you');
     }
+    if (docs.some((d) => d.courseId !== session.courseId)) {
+      throw new ForbiddenException('Documents must come from the same course');
+    }
 
-    // Update documents to point to the target session
-    await this.prisma.studentSourceDocument.updateMany({
-      where: { id: { in: documentIds } },
-      data: { sessionId: targetSessionId },
-    });
+    let imported = 0;
+    for (const doc of docs) {
+      if (doc.sessionId === targetSessionId) continue;
+      await this.prisma.$transaction(async (tx) => {
+        const copy = await tx.studentSourceDocument.create({
+          data: {
+            enrollmentId: doc.enrollmentId,
+            studentId: doc.studentId,
+            courseId: doc.courseId,
+            sessionId: targetSessionId,
+            fileName: doc.fileName,
+            originalName: doc.originalName,
+            mimeType: doc.mimeType,
+            fileSize: doc.fileSize,
+            blobKey: doc.blobKey,
+            fileType: doc.fileType,
+            processingStatus: doc.processingStatus,
+            processingError: doc.processingError,
+            isActive: true,
+            embeddingModel: doc.embeddingModel,
+            embeddingDimensions: doc.embeddingDimensions,
+            embeddingVersion: doc.embeddingVersion,
+            needsReembed: doc.needsReembed,
+          },
+        });
+        if (doc.chunks.length > 0) {
+          await tx.studentRagChunk.createMany({
+            data: doc.chunks.map((c) => ({
+              documentId: copy.id,
+              studentId: c.studentId,
+              courseId: c.courseId,
+              content: c.content,
+              embedding: (c.embedding ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+              embeddingModel: c.embeddingModel,
+              embeddingDimensions: c.embeddingDimensions,
+              embeddingVersion: c.embeddingVersion,
+              contextualText: c.contextualText,
+              chunkKind: c.chunkKind,
+              imageObjectKey: c.imageObjectKey,
+              caption: c.caption,
+              chunkIndex: c.chunkIndex,
+              pageNumber: c.pageNumber,
+              metadata: (c.metadata ?? Prisma.JsonNull) as Prisma.InputJsonValue,
+            })),
+          });
+        }
+        if (doc.autoGuide) {
+          await tx.studentSourceGuide.create({
+            data: {
+              documentId: copy.id,
+              summary: doc.autoGuide.summary,
+              tableOfContents: doc.autoGuide.tableOfContents as Prisma.InputJsonValue,
+              suggestedQuestions: doc.autoGuide.suggestedQuestions as Prisma.InputJsonValue,
+              keyTopics: doc.autoGuide.keyTopics as Prisma.InputJsonValue,
+            },
+          });
+        }
+      });
+      imported += 1;
+    }
 
-    return { imported: documentIds.length };
+    return { imported };
   }
 
   // ─── Get a single source with its guide ─────────────────
@@ -618,7 +713,8 @@ export class StudentRagService {
 
   // ─── Helpers ────────────────────────────────────────────
 
-  private resolveFileType(mimeType: string, fileName: string): StudentFileType {
+  /** Public so the upload route can check it against the course's allowedFileTypes. */
+  resolveFileType(mimeType: string, fileName: string): StudentFileType {
     const fromMime = MIME_TO_FILE_TYPE[mimeType];
     if (fromMime) return fromMime;
 

@@ -19,6 +19,7 @@ import {
   SendDialogueMessageDto,
   GenerateStudioOutputDto,
   LinkInterventionDto,
+  FinishInterventionDto,
 } from '@ats/shared';
 import type {
   UserRole,
@@ -27,6 +28,7 @@ import type {
   SendDialogueMessageDtoType,
   GenerateStudioOutputDtoType,
   LinkInterventionDtoType,
+  FinishInterventionDtoType,
 } from '@ats/shared';
 
 interface RequestUser {
@@ -147,6 +149,7 @@ export class DialogueController {
   ) {
     // Verify session ownership
     const session = await this.dialogueService.getSession(sessionId, req.user.id);
+    await this.dialogueService.assertInterventionEnabled(session.courseId, dto.type);
 
     return this.dialogueService['prisma'].learningIntervention.create({
       data: {
@@ -159,6 +162,22 @@ export class DialogueController {
         dialogueSessionId: sessionId,
       },
     });
+  }
+
+  @Patch('sessions/:sessionId/interventions/:interventionId')
+  @Roles('student')
+  finishIntervention(
+    @Request() req: { user: RequestUser },
+    @Param('sessionId') sessionId: string,
+    @Param('interventionId') interventionId: string,
+    @Body(new ZodValidationPipe(FinishInterventionDto)) dto: FinishInterventionDtoType,
+  ) {
+    return this.dialogueService.finishIntervention(
+      sessionId,
+      req.user.id,
+      interventionId,
+      dto.status,
+    );
   }
 
   @Get('sessions/:sessionId/interventions')

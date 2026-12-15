@@ -1,6 +1,7 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { Document, Page } from 'react-pdf';
 import { PDF_DOCUMENT_OPTIONS } from '../../lib/pdfDocumentOptions';
+import { markTextItem } from './pdfHighlightMarks';
 import {
   ArrowLeft,
   ZoomIn,
@@ -28,6 +29,8 @@ interface HighlightEntry {
   text: string;
   pageNumber: number | null;
   color: string;
+  /** Document the highlight was saved from (null on older notes). */
+  sourceDocumentId?: string | null;
 }
 
 interface PdfReaderPanelProps {
@@ -43,6 +46,8 @@ interface PdfReaderPanelProps {
 }
 
 export function PdfReaderPanel({
+  documentId,
+  highlights,
   documentName,
   documentUrl,
   onClose,
@@ -55,6 +60,18 @@ export function PdfReaderPanel({
   const [scale, setScale] = useState<number>(1.0);
   const [rotation, setRotation] = useState<number>(0);
   const [loadError, setLoadError] = useState<boolean>(false);
+
+  // Saved highlights (Notes) drawn on the text layer, for this document only.
+  const docHighlights = useMemo(
+    () =>
+      (highlights ?? []).filter((h) => !h.sourceDocumentId || h.sourceDocumentId === documentId),
+    [highlights, documentId],
+  );
+  const renderHighlightedText = useCallback(
+    ({ str, pageNumber }: { str: string; pageNumber: number }) =>
+      markTextItem(str, pageNumber, docHighlights),
+    [docHighlights],
+  );
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -410,6 +427,7 @@ export function PdfReaderPanel({
                       rotate={rotation}
                       renderTextLayer={true}
                       renderAnnotationLayer={true}
+                      customTextRenderer={renderHighlightedText}
                     />
                   </div>
                 </div>

@@ -102,6 +102,43 @@ export class DialogueService {
     });
   }
 
+  /** Refuses a Learn activity the teacher did not enable for the course. */
+  async assertInterventionEnabled(courseId: string, type: string) {
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      select: { dblSettings: true },
+    });
+    const settings = DialogueCourseSettingsSchema.safeParse(course?.dblSettings ?? {});
+    const enabled: string[] = settings.success
+      ? settings.data.enabledInterventions
+      : DialogueCourseSettingsSchema.parse({}).enabledInterventions;
+    if (!enabled.includes(type)) {
+      throw new ForbiddenException('This learning activity is not enabled for this course');
+    }
+  }
+
+  /**
+   * Marks a Learn activity record of this session COMPLETED or ABANDONED.
+   * Only the student's own IN_PROGRESS record moves, so a late "abandoned"
+   * (tab switch after finishing) never overwrites "completed".
+   */
+  async finishIntervention(
+    sessionId: string,
+    studentId: string,
+    interventionId: string,
+    status: 'COMPLETED' | 'ABANDONED',
+  ) {
+    await this.getSession(sessionId, studentId);
+    const where = { id: interventionId, userId: studentId, dialogueSessionId: sessionId };
+    await this.prisma.learningIntervention.updateMany({
+      where: { ...where, status: 'IN_PROGRESS' },
+      data: { status, ...(status === 'COMPLETED' ? { completedAt: new Date() } : {}) },
+    });
+    const intervention = await this.prisma.learningIntervention.findFirst({ where });
+    if (!intervention) throw new NotFoundException(`Intervention ${interventionId} not found`);
+    return intervention;
+  }
+
   async getSession(sessionId: string, studentId: string) {
     const session = await this.prisma.dialogueSession.findUnique({
       where: { id: sessionId },

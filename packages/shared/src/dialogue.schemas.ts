@@ -254,3 +254,9 @@ export const LinkInterventionDto = z.object({
   pageType: z.string().max(100).optional(),
 });
 export type LinkInterventionDtoType = z.infer<typeof LinkInterventionDto>;
+
+/** Closes the record a dialogue Learn activity opened (Past Sessions status). */
+export const FinishInterventionDto = z.object({
+  status: z.enum(['COMPLETED', 'ABANDONED']),
+});
+export type FinishInterventionDtoType = z.infer<typeof FinishInterventionDto>;

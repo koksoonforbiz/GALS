@@ -808,6 +808,8 @@ export class LearningInterventionsService {
        *  behaviour. All narrowing is best-effort: any failure
        *  degrades to the unfiltered context with a console.warn. */
       coverage?: PracticeCoverage;
+      /** Dialogue course: only this session's sources feed the fallback. */
+      dialogueSessionId?: string;
     },
   ): Promise<{
     text: string;
@@ -1059,7 +1061,12 @@ export class LearningInterventionsService {
     // Pull raw chunks (multimodal-aware) and build the grounded
     // evidence shape via the shared service. Falls back to the
     // legacy snippet-block when no chunks come back.
-    const rawChunks = await this.queryStudentRagRawChunks(studentId, dto.courseId, query);
+    const rawChunks = await this.queryStudentRagRawChunks(
+      studentId,
+      dto.courseId,
+      query,
+      dto.dialogueSessionId,
+    );
     // Page-range narrowing on the student-RAG path: filter the
     // shared retriever's output by pageNumber. The current shared
     // retriever (`StudentRagRetrievalService.retrieveWithMeta`)
@@ -1417,9 +1424,17 @@ export class LearningInterventionsService {
     studentId: string,
     courseId: string,
     query: string,
+    /** Dialogue session whose sources to use; all of the student's
+     *  active sources in the course when absent. */
+    dialogueSessionId?: string,
   ): Promise<RetrievedChunk[]> {
     const activeSources = await this.prisma.studentSourceDocument.findMany({
-      where: { studentId, courseId, isActive: true },
+      where: {
+        studentId,
+        courseId,
+        isActive: true,
+        ...(dialogueSessionId ? { sessionId: dialogueSessionId } : {}),
+      },
       select: { id: true },
     });
     if (activeSources.length === 0) return [];
@@ -2111,6 +2126,7 @@ export class LearningInterventionsService {
         courseId: dto.courseId,
         contentId: dto.contentId,
         topic: dto.topic,
+        dialogueSessionId: dto.dialogueSessionId,
       });
     }
     if (ctx.source !== 'selection') {

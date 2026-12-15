@@ -14,6 +14,9 @@ export interface GeneratePracticeTestDto {
   courseId: string;
   contentId?: string;
   pageType?: string;
+  /** Dialogue course: limit the no-selection fallback to this session's
+   *  sources (the student's other sessions are left out). */
+  dialogueSessionId?: string;
   /** Optional topic hint to bias the RAG fallback when no text is
    *  selected. If absent, the service derives one from `contentId`. */
   topic?: string;

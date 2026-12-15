@@ -9,6 +9,8 @@ interface StepwiseLearningViewProps {
   courseId: string;
   contentId: string | null;
   pageType: string;
+  /** Dialogue course: the session whose sources ground the activity. */
+  dialogueSessionId?: string;
   contentTitle: string;
   documentId?: string | null;
   pageNumber?: number | null;
@@ -61,6 +63,7 @@ export function StepwiseLearningView({
   courseId,
   contentId,
   pageType,
+  dialogueSessionId,
   contentTitle,
   documentId,
   pageNumber,
@@ -121,6 +124,7 @@ export function StepwiseLearningView({
           contentId: contentId || undefined,
           pageType,
           topic: contentTitle || undefined,
+          ...(dialogueSessionId ? { dialogueSessionId } : {}),
           ...(documentId ? { documentId } : {}),
           ...(pageNumber != null ? { pageNumber } : {}),
         },
@@ -162,7 +166,16 @@ export function StepwiseLearningView({
       setErrorMsg(err instanceof Error ? err.message : 'Failed to generate steps');
       setPhase('error');
     }
-  }, [selectedText, courseId, contentId, pageType, documentId, pageNumber, onSessionCreated]);
+  }, [
+    selectedText,
+    courseId,
+    contentId,
+    pageType,
+    dialogueSessionId,
+    documentId,
+    pageNumber,
+    onSessionCreated,
+  ]);
 
   const resumeSession = useCallback(
     async (sessionId: string) => {

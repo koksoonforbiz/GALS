@@ -282,11 +282,13 @@ export class AssessmentsService {
   }
 
   async findAvailable(studentId: string) {
-    // Find assessments from courses the student is enrolled in
+    // Published assessments from courses the student is actively enrolled in.
+    // Without isPublished a teacher's draft showed on the student's list.
     const assessments = await this.prisma.assessment.findMany({
       where: {
+        isPublished: true,
         course: {
-          enrollments: { some: { studentId } },
+          enrollments: { some: { studentId, status: 'ACTIVE' } },
         },
       },
       orderBy: { createdAt: 'desc' },

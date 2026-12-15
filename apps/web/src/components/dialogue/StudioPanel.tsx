@@ -89,7 +89,10 @@ interface StudioPanelProps {
   onStudioDelete: (outputId: string) => Promise<void>;
   onSuggestedQuestionClick: (question: string) => void;
   pastInterventions: LearningIntervention[];
-  onStartIntervention: (type: string) => void;
+  /** Records the start of a Learn activity; resolves to the record's id. */
+  onStartIntervention: (type: string) => Promise<string | null> | void;
+  /** Marks a started Learn activity finished (Past Sessions status). */
+  onFinishIntervention?: (interventionId: string, status: 'COMPLETED' | 'ABANDONED') => void;
   highlightedExcerpt?: string | null;
   onHighlightClear?: () => void;
   onSaveForReview?: (data: import('../FloatingChatbot/types').SaveForReviewInput) => void;
@@ -152,6 +155,7 @@ export function StudioPanel({
   onSuggestedQuestionClick,
   pastInterventions,
   onStartIntervention,
+  onFinishIntervention,
   highlightedExcerpt,
   onHighlightClear,
   onSaveForReview,
@@ -271,6 +275,7 @@ export function StudioPanel({
             sessionId={sessionId}
             courseId={courseId}
             onStartIntervention={onStartIntervention}
+            onFinishIntervention={onFinishIntervention}
             pastInterventions={pastInterventions}
             showPast={showPastInterventions}
             onTogglePast={() => setShowPastInterventions(!showPastInterventions)}
@@ -814,6 +819,7 @@ function InterventionsTab({
   sessionId,
   courseId,
   onStartIntervention,
+  onFinishIntervention,
   pastInterventions,
   showPast,
   onTogglePast,
@@ -824,7 +830,8 @@ function InterventionsTab({
   enabledInterventions: string[];
   sessionId: string | null;
   courseId: string;
-  onStartIntervention: (type: string) => void;
+  onStartIntervention: (type: string) => Promise<string | null> | void;
+  onFinishIntervention?: (interventionId: string, status: 'COMPLETED' | 'ABANDONED') => void;
   pastInterventions: LearningIntervention[];
   showPast: boolean;
   onTogglePast: () => void;
@@ -835,6 +842,29 @@ function InterventionsTab({
   const [activeType, setActiveType] = useState<string | null>(null);
   const [capturedText, setCapturedText] = useState<string>('');
   const [pendingType, setPendingType] = useState<string | null>(null);
+
+  // Id of the record that marks the running activity in Past Sessions.
+  // Closed as COMPLETED or ABANDONED when the student finishes or leaves,
+  // including by switching tabs (unmount); before, every record stayed
+  // IN_PROGRESS for good.
+  const runningIdRef = useRef<string | null>(null);
+  const onFinishRef = useRef(onFinishIntervention);
+  onFinishRef.current = onFinishIntervention;
+  const finishRunning = (status: 'COMPLETED' | 'ABANDONED') => {
+    const id = runningIdRef.current;
+    runningIdRef.current = null;
+    if (id) onFinishRef.current?.(id, status);
+  };
+  const beginIntervention = (type: string) => {
+    finishRunning('ABANDONED');
+    const started = onStartIntervention(type);
+    if (started) {
+      void started.then((id) => {
+        runningIdRef.current = id;
+      });
+    }
+  };
+  useEffect(() => () => finishRunning('ABANDONED'), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const STRATEGY_MAP: Record<string, string> = {
     practice_testing: 'PRACTICE_TESTING',
@@ -850,7 +880,7 @@ function InterventionsTab({
       STRATEGY_MAP[interventionPrefill.strategy] || interventionPrefill.strategy;
     const prefillText = `[Highlighted from PDF]\n"${interventionPrefill.text}"`;
     setCapturedText(prefillText);
-    onStartIntervention(interventionType);
+    beginIntervention(interventionType);
     setActiveType(interventionType);
     onInterventionPrefillConsumed?.();
   }, [interventionPrefill?.triggeredAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -864,14 +894,14 @@ function InterventionsTab({
       return;
     }
     setCapturedText(selection);
-    onStartIntervention(type);
+    beginIntervention(type);
     setActiveType(type);
   };
 
   const handleProceedWithoutText = () => {
     if (!pendingType) return;
     setCapturedText('');
-    onStartIntervention(pendingType);
+    beginIntervention(pendingType);
     setActiveType(pendingType);
     setPendingType(null);
   };
@@ -881,11 +911,13 @@ function InterventionsTab({
   };
 
   const handleComplete = () => {
+    finishRunning('COMPLETED');
     setActiveType(null);
     setCapturedText('');
   };
 
   const handleBack = () => {
+    finishRunning('ABANDONED');
     setActiveType(null);
     setCapturedText('');
   };
@@ -901,6 +933,7 @@ function InterventionsTab({
     const sharedProps = {
       selectedText,
       courseId,
+      dialogueSessionId: sessionId ?? undefined,
       contentId: null,
       pageType: 'dialogue' as const,
       contentTitle: 'Dialogue Session',
@@ -1012,10 +1045,16 @@ function InterventionsTab({
                     className={`px-2 py-0.5 rounded-full ${
                       intervention.status === 'COMPLETED'
                         ? 'bg-green-100 text-green-700'
-                        : 'bg-yellow-100 text-yellow-700'
+                        : intervention.status === 'ABANDONED'
+                          ? 'bg-gray-100 text-gray-600'
+                          : 'bg-yellow-100 text-yellow-700'
                     }`}
                   >
-                    {intervention.status}
+                    {intervention.status === 'COMPLETED'
+                      ? 'Completed'
+                      : intervention.status === 'ABANDONED'
+                        ? 'Stopped'
+                        : 'In progress'}
                   </span>
                 </div>
               ))}

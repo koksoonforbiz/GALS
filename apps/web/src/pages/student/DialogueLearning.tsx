@@ -722,6 +722,7 @@ export function DialogueLearning() {
           highlightedText: string | null;
           pageNumber: number | null;
           color: string;
+          sourceDocumentId: string | null;
         }>
       >(`/dialogue-notes?sessionId=${sessionId}`);
       setPdfHighlights(
@@ -732,6 +733,7 @@ export function DialogueLearning() {
             text: n.highlightedText!,
             pageNumber: n.pageNumber,
             color: n.color,
+            sourceDocumentId: n.sourceDocumentId,
           })),
       );
     } catch {
@@ -832,8 +834,8 @@ export function DialogueLearning() {
   }, []);
 
   const handleStartIntervention = useCallback(
-    async (type: string) => {
-      if (!activeSession) return;
+    async (type: string): Promise<string | null> => {
+      if (!activeSession) return null;
       // Capture any text the user has selected on the page
       const selectedText =
         window.getSelection()?.toString().trim() || 'Based on active student sources';
@@ -847,11 +849,33 @@ export function DialogueLearning() {
         );
         setPastInterventions((prev) => [intervention, ...prev]);
         toast('info', `Started ${type.replace('_', ' ').toLowerCase()} session`);
+        return intervention.id;
       } catch (err) {
         toast('error', err instanceof Error ? err.message : 'Failed to start intervention');
+        return null;
       }
     },
     [activeSession, toast],
+  );
+
+  // Closes the Past Sessions record of a Learn activity. Best effort: the
+  // activity's own results are saved separately by its generate/submit calls.
+  const handleFinishIntervention = useCallback(
+    (interventionId: string, status: 'COMPLETED' | 'ABANDONED') => {
+      if (!activeSession) return;
+      api
+        .patch<LearningIntervention>(
+          `/dialogue/sessions/${activeSession.id}/interventions/${interventionId}`,
+          { status },
+        )
+        .then((updated) =>
+          setPastInterventions((prev) =>
+            prev.map((p) => (p.id === updated.id ? { ...p, status: updated.status } : p)),
+          ),
+        )
+        .catch(() => {});
+    },
+    [activeSession],
   );
 
   const handleSaveForReview = useCallback(
@@ -1130,6 +1154,7 @@ export function DialogueLearning() {
               onSuggestedQuestionClick={handleSuggestedQuestionClick}
               pastInterventions={pastInterventions}
               onStartIntervention={handleStartIntervention}
+              onFinishIntervention={handleFinishIntervention}
               highlightedExcerpt={highlightedExcerpt}
               onHighlightClear={() => setHighlightedExcerpt(null)}
               onSaveForReview={handleSaveForReview}

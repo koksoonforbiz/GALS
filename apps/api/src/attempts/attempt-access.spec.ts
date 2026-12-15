@@ -137,3 +137,20 @@ describe('AssessmentsService.findOneFor (GET /assessments/:id)', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
+
+describe('AssessmentsService.findAvailable (GET /assessments/available)', () => {
+  it('lists only published assessments from courses the student is actively enrolled in', async () => {
+    const findMany = jest.fn(async () => [
+      { id: 'as1', isPublished: true, questions: [{ id: 'aq1', questionId: 'q1' }] },
+    ]);
+    const service = new AssessmentsService({ assessment: { findMany } } as any);
+    const list = await service.findAvailable('student-1');
+    const where = (findMany.mock.calls[0] as any[])[0].where;
+    expect(where.isPublished).toBe(true);
+    expect(where.course.enrollments.some).toEqual({ studentId: 'student-1', status: 'ACTIVE' });
+    expect(list[0]).toMatchObject({
+      id: 'as1',
+      assessmentQuestions: [{ id: 'aq1', questionId: 'q1' }],
+    });
+  });
+});
