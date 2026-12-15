@@ -458,8 +458,8 @@ export class StudentRagRetrievalService {
             const result = await this.embeddingService.embedWithSpec(
               [query],
               apiKey,
-              provider === 'openai' || provider === 'gemini'
-                ? (provider as 'openai' | 'gemini')
+              provider === 'openai' || provider === 'gemini' || provider === 'bedrock'
+                ? (provider as 'openai' | 'gemini' | 'bedrock')
                 : 'fallback',
               pinnedSpec,
               pinnedDim,
@@ -516,9 +516,9 @@ export class StudentRagRetrievalService {
             contextualText: chunk.contextualText,
             // Stage 05 — flag modality for the per-modality RRF
             // weight. NULL or 'text' ⇒ text; anything else ⇒ image.
-            modality: (chunk.chunkKind && chunk.chunkKind !== 'text'
-              ? 'image'
-              : 'text') as 'text' | 'image',
+            modality: (chunk.chunkKind && chunk.chunkKind !== 'text' ? 'image' : 'text') as
+              | 'text'
+              | 'image',
           });
         }
       }
@@ -708,8 +708,8 @@ export class StudentRagRetrievalService {
             const result = await this.embeddingService.embedWithSpec(
               [query],
               apiKey,
-              provider === 'openai' || provider === 'gemini'
-                ? (provider as 'openai' | 'gemini')
+              provider === 'openai' || provider === 'gemini' || provider === 'bedrock'
+                ? (provider as 'openai' | 'gemini' | 'bedrock')
                 : 'fallback',
               pinnedSpec,
               pinnedDim,
@@ -760,9 +760,9 @@ export class StudentRagRetrievalService {
             contextualText: chunk.contextualText,
             // Stage 05 — modality stamp for the per-modality RRF
             // weight.
-            modality: (chunk.chunkKind && chunk.chunkKind !== 'text'
-              ? 'image'
-              : 'text') as 'text' | 'image',
+            modality: (chunk.chunkKind && chunk.chunkKind !== 'text' ? 'image' : 'text') as
+              | 'text'
+              | 'image',
           });
         }
       }
@@ -856,9 +856,9 @@ export class StudentRagRetrievalService {
           metadata: {},
           contextualText: chunk.contextualText,
           // Stage 05 — modality stamp.
-          modality: (chunk.chunkKind && chunk.chunkKind !== 'text'
-            ? 'image'
-            : 'text') as 'text' | 'image',
+          modality: (chunk.chunkKind && chunk.chunkKind !== 'text' ? 'image' : 'text') as
+            | 'text'
+            | 'image',
         };
       });
 
@@ -977,9 +977,9 @@ export class StudentRagRetrievalService {
           contextualText: chunk.contextualText,
           // Stage 05 — modality stamp for the per-modality RRF
           // weight. NULL or 'text' ⇒ text; anything else ⇒ image.
-          modality: (chunk.chunkKind && chunk.chunkKind !== 'text'
-            ? 'image'
-            : 'text') as 'text' | 'image',
+          modality: (chunk.chunkKind && chunk.chunkKind !== 'text' ? 'image' : 'text') as
+            | 'text'
+            | 'image',
         };
       });
 
@@ -1188,9 +1188,7 @@ export class StudentRagRetrievalService {
    *    resolves per-call.
    *  - `noop` otherwise — covers the legacy 2-arg test
    *    instantiation, and a future provider could be added here. */
-  private pickReranker():
-    | { kind: 'cohere'; service: CohereRerankerService }
-    | { kind: 'noop' } {
+  private pickReranker(): { kind: 'cohere'; service: CohereRerankerService } | { kind: 'noop' } {
     if (this.cohereReranker) return { kind: 'cohere', service: this.cohereReranker };
     return { kind: 'noop' };
   }

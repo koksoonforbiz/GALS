@@ -134,9 +134,7 @@ describe('StudentRagRetrievalService — pinned (model, dim) guard', () => {
 
     // Expect embedWithSpec to have been invoked TWICE — once per pinned spec.
     expect(embeddingService.embedWithSpec).toHaveBeenCalledTimes(2);
-    const invokedSpecIds = embeddingService.embedWithSpec.mock.calls.map(
-      (c: any[]) => c[3].id,
-    );
+    const invokedSpecIds = embeddingService.embedWithSpec.mock.calls.map((c: any[]) => c[3].id);
     expect(invokedSpecIds).toEqual(
       expect.arrayContaining(['text-embedding-3-small', 'text-embedding-3-large']),
     );
@@ -199,6 +197,51 @@ describe('StudentRagRetrievalService — pinned (model, dim) guard', () => {
     expect(embeddingService.embedWithSpec.mock.calls[0][3].id).toBe('text-embedding-3-small');
 
     // At least one chunk surfaces.
+    expect(out.length).toBeGreaterThan(0);
+  });
+
+  it('Bedrock corpus: re-embeds the query through Bedrock with the key, not the no-key fallback', async () => {
+    // The live server runs on Bedrock (Cohere Embed 4). The provider used to
+    // be narrowed to openai|gemini here, so Bedrock arrived as 'fallback',
+    // the key was ignored and every query logged "no API key supplied"
+    // before dropping to the legacy path.
+    const chunks = [
+      makeChunk({
+        id: 'c-1',
+        embedding: [1, 0],
+        embeddingModel: 'global.cohere.embed-v4:0',
+        embeddingDimensions: 2,
+      }),
+      makeChunk({
+        id: 'c-2',
+        embedding: [0, 1],
+        embeddingModel: 'global.cohere.embed-v4:0',
+        embeddingDimensions: 2,
+      }),
+    ];
+    const prisma = makeMockPrisma(chunks);
+    const embeddingService = makeMockEmbeddingService({
+      perSpecQueryVectors: { 'global.cohere.embed-v4:0': [1, 0] },
+    });
+
+    const svc = new StudentRagRetrievalService(prisma, embeddingService);
+    const out = await svc.retrieve(
+      'how are long numbers split into tokens by the model',
+      'student-1',
+      'course-1',
+      ['doc-1'],
+      10,
+      'bedrock-token',
+      'bedrock',
+      'teacher-1',
+    );
+
+    expect(embeddingService.embedWithSpec).toHaveBeenCalledTimes(1);
+    const [, key, provider, spec] = embeddingService.embedWithSpec.mock.calls[0];
+    expect(key).toBe('bedrock-token');
+    expect(provider).toBe('bedrock');
+    expect(spec.id).toBe('global.cohere.embed-v4:0');
+    expect(embeddingService.embedOne).not.toHaveBeenCalled();
     expect(out.length).toBeGreaterThan(0);
   });
 
