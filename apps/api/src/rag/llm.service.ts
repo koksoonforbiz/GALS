@@ -13,6 +13,7 @@ import { ChunkWithScore, RagService } from './rag.service';
 import { calculateCost } from '../user-management/llm-cost-calculator';
 import { resolveEncryptionSecret } from '../common';
 import { LlmUsageQuotaService } from './llm-usage-quota.service';
+import { StudentAiBudgetService } from './student-ai-budget.service';
 import { SecurityEventService } from '../auth/security-event.service';
 import {
   getChatModel,
@@ -156,6 +157,7 @@ export class LlmService {
     private readonly eventEmitter: EventEmitter2,
     private readonly usageQuota: LlmUsageQuotaService,
     private readonly securityEvents: SecurityEventService,
+    private readonly studentBudget: StudentAiBudgetService,
   ) {
     // Derive a 32-byte key for encrypting stored API keys — from a
     // dedicated ENCRYPTION_KEY if set (checklist item 4: decouples
@@ -952,6 +954,11 @@ export class LlmService {
     // the question, billed against their teacher's key). The quota must
     // track whoever's key/bill this actually is.
     await this.usageQuota.assertNotExceeded(userId);
+    // The student's own total allowance, whoever's key pays.
+    await this.studentBudget.assertWithin(
+      usageContext?.triggeredByUserId,
+      usageContext?.feature ?? '',
+    );
     let credentials = await this.getUserApiKey(userId);
     if (request.model && credentials && request.model !== credentials.model) {
       const spec = getChatModel(request.model);
@@ -985,6 +992,7 @@ export class LlmService {
         modality: usageContext.modality,
         cost,
       });
+      await this.studentBudget.afterSpend(usageContext.triggeredByUserId, cost.totalCost);
     }
 
     return {

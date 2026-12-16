@@ -296,6 +296,7 @@ export class DialogueService {
         context: contextForJudge,
         teacherId,
         courseId: session.courseId,
+        triggeredByUserId: studentId,
       });
       faithfulnessLog.passed = outcome.supported;
       if (!outcome.supported) {
@@ -427,7 +428,7 @@ export class DialogueService {
 
     // Auto-generate title after first exchange
     if (history.length === 0) {
-      await this.autoGenerateTitle(sessionId, dto.content, teacherId, session.courseId);
+      await this.autoGenerateTitle(sessionId, dto.content, teacherId, session.courseId, studentId);
     }
 
     // Touch session updatedAt
@@ -609,13 +610,14 @@ export class DialogueService {
     firstMessage: string,
     teacherId: string,
     courseId: string,
+    studentId: string,
   ) {
     try {
       const { content: title } = await this.llmService.callLlmForUser(
         teacherId,
         'Generate a very short title (max 6 words) for this conversation. Return ONLY the title, no quotes.',
         `Student message: ${firstMessage.substring(0, 200)}`,
-        { feature: 'dialogue_title', courseId },
+        { feature: 'dialogue_title', courseId, triggeredByUserId: studentId },
       );
 
       const cleanTitle = title

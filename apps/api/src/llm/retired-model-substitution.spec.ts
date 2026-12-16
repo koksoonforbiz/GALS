@@ -46,6 +46,7 @@ describe('LlmService — read-time guard (retired model substitution)', () => {
       new EventEmitter2(),
       usageQuota,
       securityEvents,
+      { assertWithin: jest.fn(), afterSpend: jest.fn() } as any,
     );
 
     const encrypted = encryptViaService(service, 'gm-test');
@@ -127,6 +128,7 @@ describe('LlmService — read-time guard (retired model substitution)', () => {
       new EventEmitter2(),
       usageQuota,
       securityEvents,
+      { assertWithin: jest.fn(), afterSpend: jest.fn() } as any,
     );
 
     const encrypted = encryptViaService(service, 'sk-test');

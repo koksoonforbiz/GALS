@@ -33,12 +33,15 @@ const StaffCollabWorkspace = lazy(() => import('../pages/teacher/collab/StaffCol
 const GroupDashboard = lazy(() => import('../pages/teacher/collab/GroupDashboard'));
 // "Server not backed up for 3 days" banner on every staff page. Own lazy chunk.
 const BackupReminder = lazy(() => import('../components/teacher/BackupReminder'));
+// "Student passed 75% of their AI allowance" banner: raise or keep the limit.
+const AiAllowanceAlerts = lazy(() => import('../components/teacher/AiAllowanceAlerts'));
 
 function staff(page: ReactNode): ReactNode {
   return (
     <RoleRoute allowedRoles={['teacher', 'admin']}>
       <Suspense fallback={null}>
         <BackupReminder />
+        <AiAllowanceAlerts />
       </Suspense>
       {page}
     </RoleRoute>

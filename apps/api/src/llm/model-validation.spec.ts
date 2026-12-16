@@ -45,6 +45,7 @@ function makeService(): { service: LlmService; prisma: any } {
     eventEmitter,
     usageQuota,
     securityEvents,
+    { assertWithin: jest.fn(), afterSpend: jest.fn() } as any,
   );
   return { service, prisma };
 }

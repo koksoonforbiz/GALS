@@ -13,6 +13,9 @@ import { GroundedEvidenceService } from './shared/grounded-evidence.service';
 import { FaithfulnessCheckService } from './shared/faithfulness-check.service';
 import { MalwareScanService } from './shared/malware-scan.service';
 import { LlmUsageQuotaService } from './llm-usage-quota.service';
+import { StudentAiBudgetService } from './student-ai-budget.service';
+import { StudentAiBudgetController } from './student-ai-budget.controller';
+import { MailerModule } from '../mailer';
 import { EmbeddingService } from '../student-rag/embedding.service';
 import { StudentRagRetrievalService } from '../student-rag/student-rag-retrieval.service';
 import { CohereRerankerService } from './reranker/cohere-reranker.service';
@@ -24,11 +27,12 @@ import { rerankEnabled } from './reranker/reranker.flags';
   imports: [
     PrismaModule,
     BlobModule,
+    MailerModule,
     MulterModule.register({
       limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max
     }),
   ],
-  controllers: [RagController],
+  controllers: [RagController, StudentAiBudgetController],
   // Stage 02: `SharedChunkingService` is exposed from RagModule so both the
   // teacher ingest path (this module) and the student ingest path
   // (`StudentRagModule`) can resolve the same instance via the
@@ -76,6 +80,8 @@ import { rerankEnabled } from './reranker/reranker.flags';
     // Per-key-owner daily spend cap — see the service's own doc
     // comment for the full rationale.
     LlmUsageQuotaService,
+    // Total AI allowance per student, with staff alerts.
+    StudentAiBudgetService,
     {
       provide: RERANKER_SERVICE,
       useFactory: (cohere: CohereRerankerService, noop: NoopRerankerService) =>
@@ -98,6 +104,7 @@ import { rerankEnabled } from './reranker/reranker.flags';
     FaithfulnessCheckService,
     MalwareScanService,
     LlmUsageQuotaService,
+    StudentAiBudgetService,
     RERANKER_SERVICE,
   ],
 })

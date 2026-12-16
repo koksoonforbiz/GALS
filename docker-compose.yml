@@ -27,6 +27,11 @@ services:
       # before the production (L40) deployment. See
       # LLM_DAILY_COST_CAP_USD's comment in .env.example.
       LLM_DAILY_COST_CAP_USD: ${LLM_DAILY_COST_CAP_USD:-}
+      # Optional: each student's total AI allowance in Singapore dollars, for
+      # the whole study. Unset = no allowance. See .env.example.
+      LLM_STUDENT_LIMIT_SGD: ${LLM_STUDENT_LIMIT_SGD:-}
+      LLM_SGD_PER_USD: ${LLM_SGD_PER_USD:-}
+      AI_ALERT_EMAILS: ${AI_ALERT_EMAILS:-}
       # Optional — checklist item 12. Leave unset to keep today's
       # behaviour (2FA opt-in for every role). The L40 runbook sets
       # `admin,teacher`. See MFA_REQUIRED_ROLES's comment in .env.example.

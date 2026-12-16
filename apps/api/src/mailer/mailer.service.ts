@@ -36,4 +36,10 @@ export class MailerService {
     });
     this.logger.log(`OTP email sent: to=${sanitizeForLog(to)}`);
   }
+
+  /** Plain-text notice to staff (AI allowance alerts). */
+  async sendStaffAlert(to: string[], subject: string, text: string): Promise<void> {
+    await this.transporter.sendMail({ from: this.from, to, subject, text });
+    this.logger.log(`Staff alert email sent: ${to.length} recipient(s)`);
+  }
 }

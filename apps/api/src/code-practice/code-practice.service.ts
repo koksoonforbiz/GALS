@@ -32,7 +32,7 @@ export class CodePracticeService {
     teacherId: string,
     courseId: string,
     courseTitle: string,
-    options?: { groundingText?: string; highlightedText?: string },
+    options?: { groundingText?: string; highlightedText?: string; triggeredByUserId?: string },
   ): Promise<CodePracticeQuestion> {
     const systemPrompt = buildCodePracticeSystemPrompt();
     const userPrompt = buildCodePracticeUserPrompt({
@@ -48,7 +48,11 @@ export class CodePracticeService {
         messages: [{ role: 'user', content: userPrompt }],
         jsonMode: true,
       },
-      { feature: 'code_practice_generation', courseId },
+      {
+        feature: 'code_practice_generation',
+        courseId,
+        triggeredByUserId: options?.triggeredByUserId,
+      },
     );
 
     const parsed = this.parseQuestion(result.content);
@@ -79,6 +83,7 @@ export class CodePracticeService {
     courseId: string,
     courseTitle: string,
     courseDescription?: string,
+    triggeredByUserId?: string,
   ): Promise<boolean> {
     const systemPrompt = buildCodingCourseCheckSystemPrompt();
     const userPrompt = buildCodingCourseCheckUserPrompt({ courseTitle, courseDescription });
@@ -90,7 +95,7 @@ export class CodePracticeService {
         messages: [{ role: 'user', content: userPrompt }],
         jsonMode: true,
       },
-      { feature: 'code_practice_course_check', courseId },
+      { feature: 'code_practice_course_check', courseId, triggeredByUserId },
     );
 
     return this.parseCourseCheck(result.content);

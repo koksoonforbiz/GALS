@@ -213,6 +213,7 @@ export class FileParserService {
     fileName: string,
     teacherUserId: string,
     courseId: string,
+    studentId?: string,
   ): Promise<ParsedDocument> {
     const base64 = buffer.toString('base64');
 
@@ -242,7 +243,7 @@ export class FileParserService {
             },
           ],
         },
-        { feature: 'image_ocr', courseId, modality: 'image' },
+        { feature: 'image_ocr', courseId, modality: 'image', triggeredByUserId: studentId },
       );
 
       return {

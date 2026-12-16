@@ -669,6 +669,39 @@ model LlmSpendCap {
   @@map("llm_spend_cap")
 }
 
+// A student's own total AI allowance in Singapore dollars, set by staff. Counts
+// every AI call made for the student in every course, for the whole study.
+// No row = the server default (LLM_STUDENT_LIMIT_SGD).
+model LlmStudentLimit {
+  userId    String   @id @map("user_id") @db.Uuid
+  limitSgd  Decimal  @map("limit_sgd") @db.Decimal(10, 2)
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("llm_student_limit")
+}
+
+// One row each time a student passes 50, 75, 90, 95 or 100 percent of their
+// allowance. Open (resolved_at null) until staff raise or keep the limit, or a
+// higher threshold replaces it. Unique per limit, so a raised limit can alert
+// again at the same percentages.
+model LlmStudentAlert {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  thresholdPct Int       @map("threshold_pct")
+  limitSgd     Decimal   @map("limit_sgd") @db.Decimal(10, 2)
+  spentSgd     Decimal   @map("spent_sgd") @db.Decimal(10, 4)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt   DateTime? @map("resolved_at") @db.Timestamptz
+  resolvedBy   String?   @map("resolved_by") @db.Uuid
+  // changed | kept | superseded | already_passed
+  resolution   String?
+
+  @@unique([userId, thresholdPct, limitSgd])
+  @@index([resolvedAt])
+  @@map("llm_student_alert")
+}
+
 // Written by deploy/ops/backup.sh after each successful backup (nightly from
 // the systemd timer, or by hand before a deploy). Read by the staff portal
 // to remind staff when the last backup is more than 3 days old.

@@ -37,6 +37,7 @@ function makeService(env: Record<string, string>): LlmService {
     new EventEmitter2(),
     usageQuota,
     securityEvents,
+    { assertWithin: jest.fn(), afterSpend: jest.fn() } as any,
   );
 }
 

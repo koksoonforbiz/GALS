@@ -29,6 +29,8 @@ export interface CaptionOptions {
   /** Page number — included in the prompt so the model has the
    *  textbook/article cue. */
   pageNumber: number;
+  /** Student who uploaded the file, if one did: counts toward their allowance. */
+  triggeredByUserId?: string;
 }
 
 const CAPTION_SYSTEM_PROMPT =
@@ -84,6 +86,7 @@ export class PageCaptionService {
         {
           feature: 'rag.caption.page_image',
           courseId: options.courseId,
+          triggeredByUserId: options.triggeredByUserId,
         },
       );
       const trimmed = (result.content ?? '').trim();

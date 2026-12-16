@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../rag/llm.service';
+import { rethrowStudentAiLimit } from '../rag/student-ai-budget.service';
 import { assertUserCanReadCourse } from '../common/course-access';
 import type { UpdateVlmConfigDto } from './dto/update-vlm-config.dto';
 
@@ -167,6 +168,7 @@ export class VlmService {
       );
       return { description: result.content.trim() };
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error(
         `VLM describe-page failed for course ${courseId}: ${(err as Error).message}`,
       );

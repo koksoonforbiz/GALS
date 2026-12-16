@@ -70,6 +70,7 @@ function makeService(opts: {
     eventEmitter,
     usageQuota,
     securityEvents,
+    { assertWithin: jest.fn(), afterSpend: jest.fn() } as any,
   );
 
   // Encrypt a real key with the service's own crypto so getUserApiKey can

@@ -10,6 +10,9 @@ import {
 } from '../../lib/llm/useLlmModels';
 
 const DailyAiLimitPanel = lazy(() => import('../../components/teacher/DailyAiLimitPanel'));
+const StudentAiAllowancePanel = lazy(
+  () => import('../../components/teacher/StudentAiAllowancePanel'),
+);
 
 interface LlmSettings {
   provider: string | null;
@@ -375,6 +378,7 @@ export function AiSettingsPage() {
       </form>
 
       <Suspense fallback={null}>
+        <StudentAiAllowancePanel />
         <DailyAiLimitPanel />
       </Suspense>
 

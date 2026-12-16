@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma';
 import { LlmService } from '../rag/llm.service';
+import { rethrowStudentAiLimit } from '../rag/student-ai-budget.service';
 import type { StudioOutputType } from '@prisma/client';
 import type { GenerateStudioDto } from './dto';
 import { DialogueCourseSettingsSchema } from '@ats/shared';
@@ -144,6 +145,7 @@ export class StudioService {
       );
       llmOutput = result.content;
     } catch (error) {
+      rethrowStudentAiLimit(error);
       this.logger.error(`LLM call failed for studio ${dto.type}`, error);
       throw new BadGatewayException(
         'AI service is unavailable. Please check your API key in AI Settings and try again.',

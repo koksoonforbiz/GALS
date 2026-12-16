@@ -284,6 +284,7 @@ export class StudentRagService {
           document.fileName,
           document.course.teacherId,
           document.courseId,
+          document.studentId,
         );
       } else {
         parsed = await this.fileParser.parse(blob.body, document.mimeType, document.fileName);
@@ -900,6 +901,7 @@ export class StudentRagService {
         teacherId: args.teacherId,
         courseId: args.courseId,
         pageNumber: page.pageNumber,
+        triggeredByUserId: args.studentId,
       });
 
       try {

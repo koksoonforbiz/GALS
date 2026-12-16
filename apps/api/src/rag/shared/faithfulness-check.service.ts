@@ -29,6 +29,8 @@ export interface FaithfulnessInput {
   teacherId: string;
   /** Optional course id for usage attribution. */
   courseId?: string;
+  /** Student whose answer is checked; the cost counts toward their allowance. */
+  triggeredByUserId?: string;
 }
 
 export interface FaithfulnessOutcome {
@@ -97,6 +99,7 @@ export class FaithfulnessCheckService {
         {
           feature: 'faithfulness_check',
           courseId: input.courseId,
+          triggeredByUserId: input.triggeredByUserId,
         },
       );
 
@@ -158,9 +161,7 @@ export class FaithfulnessCheckService {
  * unsupported claims. Exported so unit tests can assert on it AND so
  * different surfaces compose it consistently.
  */
-export function buildFaithfulnessRetryAddendum(
-  unsupportedClaims: string[],
-): string {
+export function buildFaithfulnessRetryAddendum(unsupportedClaims: string[]): string {
   const claimList =
     unsupportedClaims.length > 0
       ? unsupportedClaims.map((c) => `- "${c}"`).join('\n')

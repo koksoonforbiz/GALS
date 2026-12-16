@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../rag/llm.service';
+import { rethrowStudentAiLimit } from '../rag/student-ai-budget.service';
 import { ActivityLogService, ActivityAction } from '../activity-log';
 import { CodePracticeService } from '../code-practice/code-practice.service';
 import type { Prisma } from '@prisma/client';
@@ -267,6 +268,7 @@ export class CodeDecompositionService {
         teacherId,
         dto.courseId,
         course.title,
+        { triggeredByUserId: userId },
       );
       problem = generated;
     }
@@ -355,6 +357,7 @@ export class CodeDecompositionService {
         inferred = this.validateInferTreeResponse(this.parseLlmJson(result.content));
         break;
       } catch (err) {
+        rethrowStudentAiLimit(err);
         if (attempts >= maxAttempts) {
           this.logger.error('code_decomposition infer-tree failed after retries', err);
           throw new BadRequestException(
@@ -446,6 +449,7 @@ export class CodeDecompositionService {
       );
       parsed = this.validateCheckTreeResponse(this.parseLlmJson(result.content));
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error('code_decomposition check-tree failed', err);
       throw new BadRequestException('Failed to check the step tree. Please try again.');
     }
@@ -666,6 +670,7 @@ export class CodeDecompositionService {
       }
       hint = parsed.hint.trim();
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error('code_decomposition hint failed', err);
       throw new BadRequestException('Failed to generate a hint. Please try again.');
     }
@@ -749,6 +754,7 @@ export class CodeDecompositionService {
         }
         substepContent = parsed.substep.content.trim();
       } catch (err) {
+        rethrowStudentAiLimit(err);
         this.logger.error('code_decomposition reveal (substep) failed', err);
         throw new BadRequestException('Failed to reveal a substep. Please try again.');
       }
@@ -798,6 +804,7 @@ export class CodeDecompositionService {
         }
         code = parsed.code.trim();
       } catch (err) {
+        rethrowStudentAiLimit(err);
         this.logger.error('code_decomposition reveal (code) failed', err);
         throw new BadRequestException('Failed to reveal code for this step. Please try again.');
       }
@@ -907,6 +914,7 @@ export class CodeDecompositionService {
         answer = parsed.code.trim();
       }
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error('code_decomposition show-answer failed', err);
       throw new BadRequestException('Failed to show the answer. Please try again.');
     }
@@ -982,6 +990,7 @@ export class CodeDecompositionService {
         );
         inferred = this.validateInferTreeResponse(this.parseLlmJson(result.content));
       } catch (err) {
+        rethrowStudentAiLimit(err);
         this.logger.error('code_decomposition reveal-solution (tree) failed', err);
         throw new BadRequestException('Failed to reveal the complete tree. Please try again.');
       }
@@ -1044,6 +1053,7 @@ export class CodeDecompositionService {
       }
       code = parsed.code.trim();
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error('code_decomposition reveal-solution (code) failed', err);
       throw new BadRequestException('Failed to reveal the complete solution. Please try again.');
     }
@@ -1304,6 +1314,7 @@ export class CodeDecompositionService {
       );
       parsed = this.validateCheckMatchResponse(this.parseLlmJson(result.content));
     } catch (err) {
+      rethrowStudentAiLimit(err);
       this.logger.error('code_decomposition check-match failed', err);
       throw new BadRequestException(
         'Failed to check your code against the step tree. Please try again.',

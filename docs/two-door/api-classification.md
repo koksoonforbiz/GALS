@@ -673,6 +673,15 @@ Added 2026-10-22 (EF assessment Phases 6–7). Staff only; never in the student 
 | PUT    | `/api/llm-settings/daily-cap`         | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Sets or clears the teacher's own daily AI limit.                          |
 | GET    | `/api/ops/backup-status`              | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | When the server was last backed up (staff reminder banner). @PrivateDoor. |
 
+### StudentAiBudgetController (`rag/student-ai-budget.controller.ts`)
+
+| Method | Path                                         | @Roles        | Guards                  | Door        | Note                                                                    |
+| ------ | -------------------------------------------- | ------------- | ----------------------- | ----------- | ----------------------------------------------------------------------- |
+| GET    | `/api/ai-spending/students`                  | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Each student's total AI spending and allowance. @PrivateDoor.           |
+| GET    | `/api/ai-spending/alerts`                    | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Open allowance alerts (50, 75, 90, 95, 100%). @PrivateDoor.             |
+| PUT    | `/api/ai-spending/students/:studentId/limit` | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Sets one student's allowance; teacher's own courses only. @PrivateDoor. |
+| POST   | `/api/ai-spending/alerts/:alertId/keep`      | teacher,admin | JwtAuthGuard,RolesGuard | **PRIVATE** | Answers an alert without raising the limit. @PrivateDoor.               |
+
 ### RecordingController (`recording/recording.controller.ts`)
 
 | Method | Path                                           | @Roles          | Guards                  | Door        | Note                            |

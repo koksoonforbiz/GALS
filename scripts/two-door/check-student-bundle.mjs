@@ -38,6 +38,7 @@ const FORBIDDEN = [
   ['/api/questions', 'question bank API'],
   ['/api/rag/', 'teacher RAG API'],
   ['/llm-settings', 'LLM settings API'],
+  ['/ai-spending', 'student AI allowance staff API'],
   ['/api/llm/', 'LLM model registry API'],
   ['/api/analytics', 'analytics API'],
   ['/affective-mapping', 'affective mapping API'],
@@ -83,7 +84,9 @@ const ALLOWED_CONTAINING = {
 };
 
 if (!existsSync(DIST)) {
-  console.error(`dist-student not found at ${DIST} — run \`pnpm --filter @ats/web build:student\` first`);
+  console.error(
+    `dist-student not found at ${DIST} — run \`pnpm --filter @ats/web build:student\` first`,
+  );
   process.exit(2);
 }
 
@@ -123,7 +126,9 @@ for (const file of files) {
   }
 }
 
-console.log(`two-door bundle check: ${files.length} file(s) in dist-student scanned, ${FORBIDDEN.length} patterns`);
+console.log(
+  `two-door bundle check: ${files.length} file(s) in dist-student scanned, ${FORBIDDEN.length} patterns`,
+);
 if (hits) {
   console.error(`\n${hits} leak(s) found — the public bundle carries private-door strings.`);
   process.exit(1);

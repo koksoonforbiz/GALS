@@ -116,7 +116,11 @@ Return JSON with this exact structure:
         doc.course.teacherId,
         systemPrompt,
         userPrompt,
-        { feature: 'source_guide_generation', courseId: doc.courseId },
+        {
+          feature: 'source_guide_generation',
+          courseId: doc.courseId,
+          triggeredByUserId: doc.studentId,
+        },
         { jsonMode: true },
       );
 

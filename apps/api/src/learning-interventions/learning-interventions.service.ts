@@ -11,6 +11,11 @@ import {
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { LlmService } from '../rag/llm.service';
+import {
+  AI_LIMIT_MESSAGE,
+  StudentAiLimitException,
+  rethrowStudentAiLimit,
+} from '../rag/student-ai-budget.service';
 import { ActivityLogService, ActivityAction } from '../activity-log';
 import { TextMiningService } from '../text-mining';
 import type { InterventionType, Prisma } from '@prisma/client';
@@ -1801,6 +1806,7 @@ export class LearningInterventionsService {
         context: contextStr,
         teacherId: args.teacherId,
         courseId: args.courseId,
+        triggeredByUserId: args.triggeredByUserId,
       });
       this.logger.log(
         `faithfulness_check.fired=true passed=${outcome.supported} judgeRan=${outcome.judgeRan}`,
@@ -2177,6 +2183,7 @@ export class LearningInterventionsService {
         questions = this.validatePracticeTestResponse(parsed);
         break;
       } catch (err) {
+        rethrowStudentAiLimit(err);
         if (attempts >= maxAttempts) {
           this.logger.error('Practice test generation failed after retries', err);
           throw new BadRequestException('Failed to generate practice test. Please try again.');
@@ -2657,6 +2664,7 @@ export class LearningInterventionsService {
         keyConcepts = validated.keyConcepts;
         break;
       } catch (err) {
+        rethrowStudentAiLimit(err);
         if (attempts >= maxAttempts) {
           this.logger.error('Question suggestion generation failed after retries', err);
           throw new BadRequestException(
@@ -2795,6 +2803,7 @@ export class LearningInterventionsService {
       });
       answer = result.content;
     } catch (err) {
+      rethrowStudentAiLimit(err);
       // Live-study diagnostics: surface the actual provider error so
       // operators can tell whether it's a timeout, rate limit, decrypt
       // failure, or schema rejection. Without this the bare `catch {}`
@@ -2985,6 +2994,7 @@ export class LearningInterventionsService {
       dto.courseId,
       course.title,
       course.description,
+      userId,
     );
     return { isCoding };
   }
@@ -3009,6 +3019,7 @@ export class LearningInterventionsService {
     if (!course) throw new NotFoundException('Course not found');
     return this.codePracticeService.generateQuestion(teacherId, dto.courseId, course.title, {
       highlightedText: dto.selectedText,
+      triggeredByUserId: userId,
     });
   }
 
@@ -3104,6 +3115,7 @@ export class LearningInterventionsService {
         summary = validated.summary;
         break;
       } catch (err) {
+        rethrowStudentAiLimit(err);
         if (attempts >= maxAttempts) {
           this.logger.error('Stepwise learning generation failed after retries', err);
           throw new BadRequestException('Failed to generate learning steps. Please try again.');
@@ -3232,7 +3244,8 @@ export class LearningInterventionsService {
       isCorrect = validated.isCorrect;
       feedback = validated.feedback;
       encouragement = validated.encouragement;
-    } catch {
+    } catch (err) {
+      rethrowStudentAiLimit(err);
       graderStatus = 'error';
       feedback = 'We had trouble evaluating your answer. Please try again.';
       encouragement = 'Keep going!';
@@ -3546,6 +3559,7 @@ export class LearningInterventionsService {
         cards = this.validateFlashcardResponse(parsed);
         break;
       } catch (err) {
+        rethrowStudentAiLimit(err);
         if (attempts >= maxAttempts) {
           this.logger.error('Flashcard generation failed after retries', err);
           throw new BadRequestException('Failed to generate flashcards. Please try again.');
@@ -4561,10 +4575,12 @@ If they ask for the answer, a hint, or help with "it" / "this" / "the coding que
       llmPromptTokens = result.promptTokens;
       llmCompletionTokens = result.completionTokens;
       llmModel = result.model;
-    } catch {
+    } catch (err) {
       llmFailed = true;
       reply =
-        "I'm having trouble responding right now. Try selecting some text and using one of the learning strategies instead!";
+        err instanceof StudentAiLimitException
+          ? AI_LIMIT_MESSAGE
+          : "I'm having trouble responding right now. Try selecting some text and using one of the learning strategies instead!";
     }
     const latencyMs = Date.now() - llmStartedAt;
 
@@ -4594,7 +4610,11 @@ If they ask for the answer, a hint, or help with "it" / "this" / "the coding que
           teacherId,
           dto.courseId,
           course?.title ?? 'this course',
-          { groundingText: dto.message, highlightedText: dto.selectedText },
+          {
+            groundingText: dto.message,
+            highlightedText: dto.selectedText,
+            triggeredByUserId: userId,
+          },
         );
       } catch (err) {
         this.logger.warn(
